@@ -82,8 +82,13 @@ All paths start with `/api`.
 | | `GET /visits/{id}` | all staff |
 | | `POST /visits/{id}/cancel` | receptionist, doctor |
 | Queue | `GET /queue` | receptionist, doctor |
-| Imaging (reads only) | `GET /imaging-requests` | radiographer |
-| | `GET /imaging-requests/{id}` | radiographer, doctor |
+| Imaging | `POST /visits/{id}/imaging-requests` | doctor |
+| | `GET /imaging-requests` (history: `?uploadedBy=me`) | radiographer |
+| | `GET /imaging-requests/{id}`, `GET /imaging-requests/{id}/analysis` | radiographer, doctor |
+| | `POST /imaging-requests/{id}/verify`, `/images` | radiographer |
+| | `POST /imaging-requests/{id}/analysis/retry` | radiographer, admin |
+| | `DELETE /images/{id}` | radiographer |
+| | `PATCH /images/{id}`, `GET /visits/{id}/images`, `GET /visits/{id}/analysis` | doctor |
 | Dashboards | `GET /dashboard/reception` | receptionist |
 
 Every other endpoint of the contract answers 404 `NOT_FOUND`.
@@ -94,6 +99,29 @@ Good to know:
 - `GET /visits?date=` takes `today` or `YYYY-MM-DD`. Days are in UTC.
 - Encode query values (`encodeURIComponent`). A raw reserved character such as `,` or `:` in `search` answers 400.
 - Open questions about the contract are in [docs/CONTRACT_GAPS.md](docs/CONTRACT_GAPS.md).
+
+## X-rays and the AI
+
+1. The doctor orders the X-ray: the visit becomes `waiting_xray`.
+2. The radiographer verifies the patient, then uploads one file per requested view (JPG or PNG, up to 20 MB).
+3. After the last view, the visit becomes `ai_processing` and the API calls the AI service in the background. Poll `GET /imaging-requests/{id}/analysis`.
+4. The result sets the priority and due time, and the visit becomes `waiting_doctor`.
+
+If the AI fails twice (each call waits up to 30 seconds), the analysis and the request become `failed` and the visit stays in `ai_processing`. `analysis.error` says why. `POST /imaging-requests/{id}/analysis/retry` runs it again.
+
+Uploading a view again replaces it. After the AI has started, that clears the result and the priority and runs the AI again; it is refused once a doctor has taken the case.
+
+## Uploaded files
+
+Images are saved in `uploads/` (not in git). Change the folder with `UPLOAD_DIR`. `STORAGE_DRIVER=local` is the only driver; a cloud one goes in `src/services/storage.js`.
+
+`fileUrl` starts with `/uploads/`, on the API's address **without** `/api`:
+
+```jsx
+<img src={`http://localhost:5000${image.fileUrl}`} />
+```
+
+The link needs no token, and stops working after one hour. Read the image again to get a new one.
 
 ## Emails and SMS
 
@@ -116,7 +144,7 @@ src/
   models/         Mongoose models
   modules/        one folder per module: routes, controller, service
   scripts/        seed, AI mock spec
-  services/       JWT, OTPs and links, email/SMS, response shapes
-  utils/          errors, response envelopes, passwords, code numbers
+  services/       JWT, OTPs and links, email/SMS, response shapes, file storage, AI client
+  utils/          errors, response envelopes, passwords, code numbers, lock
 tests/            automated tests, one file per module
 ```

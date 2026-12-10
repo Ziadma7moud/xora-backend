@@ -1,7 +1,9 @@
 import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const envFile = fileURLToPath(new URL('../../.env', import.meta.url));
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const envFile = resolve(root, '.env');
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 
 function required(name) {
@@ -21,7 +23,13 @@ export const env = Object.freeze({
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? '12h',
   corsOrigin: process.env.CORS_ORIGIN ?? 'http://localhost:5173',
   frontendUrl: process.env.FRONTEND_URL ?? 'http://localhost:5173',
-  aiServiceUrl: process.env.AI_SERVICE_URL ?? 'http://localhost:4020',
+  // Read on every use, so tests can point it at their own fake AI service.
+  get aiServiceUrl() {
+    return process.env.AI_SERVICE_URL ?? 'http://localhost:4020';
+  },
+  storageDriver: process.env.STORAGE_DRIVER ?? 'local',
+  // A relative path starts at the project folder.
+  uploadDir: resolve(root, process.env.UPLOAD_DIR ?? 'uploads'),
   validateResponses: process.env.VALIDATE_RESPONSES === 'true',
   seedPassword: process.env.SEED_PASSWORD ?? 'Str0ngPass!',
 });

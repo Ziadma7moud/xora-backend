@@ -8,3 +8,9 @@ export const WAIT_MINUTES = Object.freeze({ critical: 0, urgent: 15, normal: 30 
 export const FAIRNESS_QUOTA = 3;
 
 export const AI_TIMEOUT_MS = 30_000;
+
+export function priorityFor(suspicion) {
+  if (suspicion >= PRIORITY_THRESHOLDS.critical) return 'critical';
+  if (suspicion >= PRIORITY_THRESHOLDS.urgent) return 'urgent';
+  return 'normal';
+}

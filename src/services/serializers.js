@@ -2,6 +2,7 @@
 import { DEFAULT_ROLES } from '../constants/roles.js';
 import { OPEN_VISIT_STATUSES } from '../constants/enums.js';
 import { Analysis, Role, Visit, XrayImage } from '../models/index.js';
+import { fileUrl } from './storage.js';
 
 async function permissionsOf(roleKey) {
   const role = await Role.findOne({ key: roleKey }).lean();
@@ -156,6 +157,40 @@ export async function toImagingRequests(requests) {
       analysisStatus: analysis?.status ?? 'pending',
     };
   });
+}
+
+// Contract schema: XrayImage
+export async function toXrayImages(images) {
+  await XrayImage.populate(images, { path: 'uploadedBy' });
+  return images.map((image) => ({
+    id: image.id,
+    imagingRequestId: String(image.imagingRequestId),
+    view: image.view,
+    fileUrl: fileUrl(image.fileUrl),
+    fileName: image.fileName,
+    sizeBytes: image.sizeBytes,
+    uploadedBy: image.uploadedBy?.name,
+    uploadedAt: image.uploadedAt,
+    reviewedByDoctor: image.reviewedByDoctor,
+  }));
+}
+
+// Contract schema: Analysis
+export function toAnalysis(analysis) {
+  return {
+    id: analysis.id,
+    imagingRequestId: String(analysis.imagingRequestId),
+    status: analysis.status,
+    suspicion: analysis.suspicion,
+    region: analysis.region,
+    boxes: analysis.boxes.map(({ imageId, x, y, w, h, score }) => ({ imageId: String(imageId), x, y, w, h, score })),
+    modelName: analysis.modelName,
+    modelVersion: analysis.modelVersion,
+    attempts: analysis.attempts,
+    startedAt: analysis.startedAt,
+    completedAt: analysis.completedAt,
+    error: analysis.error,
+  };
 }
 
 // Contract schema: Notification

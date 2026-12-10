@@ -73,4 +73,5 @@ Each operation's `x-roles` in the contract decides who may call it. `src/middlew
 - Step 1, foundation: structure, config, database, all models, staff and patient auth, role checks, envelopes, error handler, request validation, seed. Done.
 - Step 2, reception: me, notifications, patients, visits (list, open, details, cancel), queue, reception dashboard, and the two imaging-request reads for radiology. Tests in `tests/` (`npm test`). Contract problems are in `docs/CONTRACT_GAPS.md`. Done.
 - The doctor module must push an `assigned` timeline event when a doctor takes a case: the queue fairness rule counts those.
-- Not built: admin, assign and start-review, the other imaging endpoints, clinical, the other dashboards, patient app (except auth). Calls return 404 `NOT_FOUND`.
+- Step 3, imaging: all 11 imaging endpoints, AI call in the background, local file storage (`src/services/storage.js`). Done.
+- Not built: admin, assign and start-review, clinical, the other dashboards, patient app (except auth). Calls return 404 `NOT_FOUND`.

@@ -1,9 +1,11 @@
 import './env.js';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { rm } from 'node:fs/promises';
 import mongoose from 'mongoose';
 import { createApp } from '../src/app.js';
 import { connectDb, disconnectDb } from '../src/config/db.js';
+import { env } from '../src/config/env.js';
 import { Patient, User, Visit } from '../src/models/index.js';
 import { signToken } from '../src/services/jwt.js';
 import { hashPassword } from '../src/utils/password.js';
@@ -27,24 +29,30 @@ export async function stopApi() {
   assert.match(mongoose.connection.name, /^xora_test_/);
   await mongoose.connection.dropDatabase();
   await disconnectDb();
+  await rm(env.uploadDir, { recursive: true, force: true });
 }
 
 // Empties every collection but keeps the indexes.
 export const resetDb = () =>
   Promise.all(Object.values(mongoose.models).map((model) => model.deleteMany({})));
 
+// A FormData body is sent as multipart, anything else as JSON.
 export async function call(method, path, { token, body } = {}) {
+  const json = body && !(body instanceof FormData);
   const res = await fetch(baseUrl + path, {
     method,
     headers: {
       ...(token && { authorization: `Bearer ${token}` }),
-      ...(body && { 'content-type': 'application/json' }),
+      ...(json && { 'content-type': 'application/json' }),
     },
-    body: body && JSON.stringify(body),
+    body: json ? JSON.stringify(body) : body,
   });
   const text = await res.text();
   return { status: res.status, body: text ? JSON.parse(text) : null };
 }
+
+// For paths outside /api, such as uploaded files.
+export const fetchFile = (path) => fetch(new URL(path, baseUrl));
 
 export function assertOk(res, status = 200) {
   assert.equal(res.status, status, JSON.stringify(res.body));

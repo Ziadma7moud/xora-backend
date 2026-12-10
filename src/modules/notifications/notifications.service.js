@@ -3,6 +3,11 @@ import { toNotification } from '../../services/serializers.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { paging } from '../../utils/pagination.js';
 
+// The same message to each of these staff members.
+export async function notify(userIds, message) {
+  await Notification.insertMany(userIds.map((user) => ({ ...message, user })));
+}
+
 export async function list(userId, query) {
   const { page, limit, skip } = paging(query);
   const filter = { user: userId };

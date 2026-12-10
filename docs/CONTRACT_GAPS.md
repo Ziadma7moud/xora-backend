@@ -41,3 +41,50 @@ fields. The response check accepts that shape on this one endpoint (`src/middlew
 There is no endpoint to confirm a visit. `POST /visits` opens it and puts it straight into the
 doctor queue with status `registered` and no priority. A confirm button in the front-end must call
 `POST /visits`.
+
+## 4. No endpoint for the image file (staff)
+
+`XrayImage.fileUrl` is a string, but only the patient app has an endpoint that returns a file. A
+browser `<img>` cannot send the login token.
+
+**What the back-end does.** `fileUrl` is a signed link, `/uploads/...?expires=&signature=`, that works
+for one hour without a token. It is outside `/api`.
+
+**Proposed change.** Describe this link in the contract, or add `GET /images/{id}/file`.
+
+## 5. Radiology cannot see what it uploaded
+
+`GET /visits/{id}/images` is for doctors only, and `ImagingRequest` has no file names and no upload
+time. The front-end remembers file names in the browser, and reads the upload time from the visit
+timeline (`xray_uploaded`).
+
+**What the back-end does.** It follows the contract.
+
+**Proposed change.** Add `uploadedAt` and `images` to `ImagingRequest`, or let radiographers call
+`GET /visits/{id}/images`.
+
+## 6. Replacing an image after the AI started
+
+`DELETE /images/{id}` works only before the analysis. The contract does not say what a second upload
+of a view does after that.
+
+**What the back-end does.** Like the front-end mock: while the visit is `ai_processing` or
+`waiting_doctor`, the upload replaces the image, clears the analysis and the priority, and runs the
+AI again. After a doctor takes the case it answers 409 `CONFLICT`.
+
+## 7. A failed analysis
+
+- There is no "Escalate to admin" endpoint (the screen has the button). The back-end notifies the
+  administrators on every failure while `settings.ai.escalateToAdmins` is on.
+- There is no "Report mismatch" endpoint either (the front-end team marked it out of scope).
+- The contract does not say what `Analysis.attempts` counts. The back-end counts runs: 1 for the
+  upload, plus 1 for each manual retry. The automatic second call is not counted, because the screen
+  offers "Retry" only while `attempts` is 1.
+- `settings.ai.autoStart` is ignored: the AI always starts, since no endpoint starts it by hand.
+
+## 8. Responses the imaging endpoints do not list
+
+They also answer with the standard errors where needed, for example 404 from
+`GET /imaging-requests/{id}/analysis` before every view is uploaded (the screen shows "Missing
+information"), and 409 from upload (patient not verified), from retry (analysis not failed) and from
+ordering an X-ray after the first exam.

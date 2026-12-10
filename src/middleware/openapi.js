@@ -54,5 +54,6 @@ export const contract = OpenApiValidator.middleware({
   validateRequests: true,
   validateResponses: env.validateResponses,
   validateSecurity: { handlers: { bearerAuth } },
-  fileUploader: { limits: { fileSize: MAX_IMAGE_BYTES, files: 1 } },
+  // defParamCharset keeps non-English file names readable.
+  fileUploader: { limits: { fileSize: MAX_IMAGE_BYTES, files: 1 }, defParamCharset: 'utf8' },
 });

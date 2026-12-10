@@ -38,6 +38,10 @@ function toApiError(err) {
   }
 
   const status = err.status ?? err.statusCode ?? 500;
+  // The upload parser's size limit. The front-end looks for fields.image = "size".
+  if (status === 413 && err.message === 'File too large') {
+    return ApiError.validation('The image is larger than 20 MB', { image: 'size' });
+  }
   if (status === 401) return ApiError.unauthorized(/^(unauthorized|authorization)/i.test(err.message) ? undefined : err.message);
   if (status === 403) return ApiError.forbidden(err.message);
   if (status === 404 || status === 405) return ApiError.notFound('This endpoint does not exist');
