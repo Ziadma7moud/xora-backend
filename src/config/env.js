@@ -23,6 +23,8 @@ export const env = Object.freeze({
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? '12h',
   corsOrigin: process.env.CORS_ORIGIN ?? 'http://localhost:5173',
   frontendUrl: process.env.FRONTEND_URL ?? 'http://localhost:5173',
+  // The address browsers reach this API at. File links start with it.
+  publicBaseUrl: (process.env.PUBLIC_BASE_URL ?? 'http://localhost:5000').replace(/\/+$/, ''),
   // Read on every use, so tests can point it at their own fake AI service.
   get aiServiceUrl() {
     return process.env.AI_SERVICE_URL ?? 'http://localhost:4020';

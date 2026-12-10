@@ -115,10 +115,10 @@ Uploading a view again replaces it. After the AI has started, that clears the re
 
 Images are saved in `uploads/` (not in git). Change the folder with `UPLOAD_DIR`. `STORAGE_DRIVER=local` is the only driver; a cloud one goes in `src/services/storage.js`.
 
-`fileUrl` starts with `/uploads/`, on the API's address **without** `/api`:
+`fileUrl` is a full address that starts with `PUBLIC_BASE_URL` (`http://localhost:5000`). Use it as it is:
 
 ```jsx
-<img src={`http://localhost:5000${image.fileUrl}`} />
+<img src={image.fileUrl} />
 ```
 
 The link needs no token, and stops working after one hour. Read the image again to get a new one.

@@ -51,8 +51,12 @@ export async function call(method, path, { token, body } = {}) {
   return { status: res.status, body: text ? JSON.parse(text) : null };
 }
 
-// For paths outside /api, such as uploaded files.
-export const fetchFile = (path) => fetch(new URL(path, baseUrl));
+// For uploaded files, which are outside /api. File links point at PUBLIC_BASE_URL, so the
+// same path is fetched from the test server.
+export function fetchFile(url) {
+  const { pathname, search } = new URL(url);
+  return fetch(new URL(pathname + search, baseUrl));
+}
 
 export function assertOk(res, status = 200) {
   assert.equal(res.status, status, JSON.stringify(res.body));

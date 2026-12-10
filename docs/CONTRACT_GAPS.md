@@ -47,8 +47,9 @@ doctor queue with status `registered` and no priority. A confirm button in the f
 `XrayImage.fileUrl` is a string, but only the patient app has an endpoint that returns a file. A
 browser `<img>` cannot send the login token.
 
-**What the back-end does.** `fileUrl` is a signed link, `/uploads/...?expires=&signature=`, that works
-for one hour without a token. It is outside `/api`.
+**What the back-end does.** `fileUrl` is a full signed link,
+`{PUBLIC_BASE_URL}/uploads/...?expires=&signature=`, that works for one hour without a token. It is
+outside `/api`. The contract's example shows a relative path.
 
 **Proposed change.** Describe this link in the contract, or add `GET /images/{id}/file`.
 

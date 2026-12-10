@@ -23,7 +23,7 @@ const local = {
   remove: (key) => rm(join(env.uploadDir, key), { force: true }),
   url(key) {
     const expires = Math.floor(Date.now() / 1000) + LINK_SECONDS;
-    return `/uploads/${key}?expires=${expires}&signature=${signature(key, expires)}`;
+    return `${env.publicBaseUrl}/uploads/${key}?expires=${expires}&signature=${signature(key, expires)}`;
   },
 };
 

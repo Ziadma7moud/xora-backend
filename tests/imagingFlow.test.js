@@ -495,6 +495,7 @@ describe('analysis and images', () => {
 
   test('a file link works as given and not when changed', async () => {
     const { images } = await analyzed();
+    assert.ok(images[0].fileUrl.startsWith('http://files.xora.test/uploads/xrays/'), images[0].fileUrl);
     const res = await fetchFile(images[0].fileUrl);
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('content-type'), 'image/jpeg');
