@@ -51,6 +51,15 @@ Matches the front-end mock (`xora-dashboard/src/mocks/server/queueRules.ts`).
    - Until then, only one app account per phone can be active. Activating a shared phone returns 409 `CONFLICT`, so nobody opens the wrong medical file.
 2. **Admin two-step login is postponed.** `security.adminTwoStep` stays in the Settings model, always `false`, and there is no two-step endpoint. `GET /settings` returns `false`, and `PATCH /settings` ignores any other value.
 
+## PDFs (Arabic and English)
+
+Patient names and free text may be Arabic, English or both.
+
+- The PDFs use the Amiri font in `assets/fonts/` (SIL OFL licence). Do not go back to the built-in pdfkit fonts: they have Latin letters only.
+- fontkit (inside pdfkit) joins the Arabic letters. `src/utils/bidiText.js` orders words on the line with `bidi-js`. No separate reshaping library is needed.
+- Write text with `write()` in `clinical.pdf.js`, never `pdf.text()` directly. Wrap a value inside an English sentence in `isolate()`.
+- After changing the PDFs run `npm run pdf:sample` and look at `docs/samples/prescription-sample.pdf`.
+
 ## AI service
 
 Not built yet. Use `AI_SERVICE_URL=http://localhost:4020` and run a Prism mock of `docs/api/ai-service.yaml` on port 4020 (`npm run ai:mock`). The mock does not validate requests (see README), so follow the contract carefully.

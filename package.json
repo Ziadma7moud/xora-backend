@@ -13,10 +13,12 @@
     "dev": "node --watch src/server.js",
     "seed": "node src/scripts/seed.js",
     "test": "node --test",
-    "ai:mock": "node src/scripts/aiMockSpec.js && npx --yes @stoplight/prism-cli@5.16.0 mock .tmp/ai-service.mock.json -p 4020"
+    "ai:mock": "node src/scripts/aiMockSpec.js && npx --yes @stoplight/prism-cli@5.16.0 mock .tmp/ai-service.mock.json -p 4020",
+    "pdf:sample": "node src/scripts/samplePdf.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
+    "bidi-js": "^1.1.0",
     "cors": "^2.8.6",
     "express": "^5.3.0",
     "express-openapi-validator": "^5.6.2",

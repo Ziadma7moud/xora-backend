@@ -115,7 +115,6 @@ exam is assign, start-review and the clinical writes. The timeline event `first_
 - A prescription needs at least one medication (400), like the front-end mock.
 - `aiComparison` sent for a visit with no AI result is saved as `null`.
 - No staff endpoint downloads a PDF. `pdfUrl` is a signed link like `fileUrl`.
-- The PDFs use a Latin font, so Arabic text does not show correctly in them.
 
 ## 12. Dashboard data with no source
 

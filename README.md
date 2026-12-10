@@ -140,6 +140,10 @@ Images are saved in `uploads/` (not in git). Change the folder with `UPLOAD_DIR`
 
 A link needs no token, and stops working after one hour. Read the image or document again to get a new one.
 
+## PDFs
+
+Reports and prescriptions can hold Arabic, English or both. A line that starts in Arabic is aligned right. `npm run pdf:sample` writes [docs/samples/prescription-sample.pdf](docs/samples/prescription-sample.pdf).
+
 ## Emails and SMS
 
 No provider is connected yet. Reset links and OTP codes are printed in the API terminal.
@@ -153,6 +157,7 @@ Prism cannot read lists of files in a request. The command therefore mocks a gen
 ## Folders
 
 ```
+assets/fonts/     Amiri, the Arabic and Latin font of the PDFs
 docs/api/         the contract (do not change)
 src/
   config/         environment, database, contract loading
