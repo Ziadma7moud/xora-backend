@@ -10,7 +10,8 @@ const settingsSchema = baseSchema({
     escalateToAdmins: { type: Boolean, default: true },
   },
   security: {
-    adminTwoStep: { type: Boolean, default: true },
+    // Postponed by the team: always off, whatever is sent.
+    adminTwoStep: { type: Boolean, default: false, set: () => false },
   },
   notifications: {
     lockedAccountEmail: { type: Boolean, default: true },

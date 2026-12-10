@@ -34,6 +34,13 @@ If no X-ray is needed, the doctor completes the visit with no priority.
 - Fairness quota: after 3 critical cases in a row, the next slot goes to the longest-waiting case.
 - These numbers live in `src/constants/rules.js`. Do not repeat them elsewhere.
 
+## Team decisions
+
+1. **Shared phone.** Several patients may share one phone number (for example a mother and her child), so registration must never refuse a phone that is already used. After the OTP, the patient app lets the user pick which patient to open.
+   - **Picking is blocked by the contract.** No response lists the patients of a phone, and no request says which patient was picked. Do not add undocumented fields. Wait until the team changes `openapi.yaml`.
+   - Until then, only one app account per phone can be active. Activating a shared phone returns 409 `CONFLICT`, so nobody opens the wrong medical file.
+2. **Admin two-step login is postponed.** `security.adminTwoStep` stays in the Settings model, always `false`, and there is no two-step endpoint. `GET /settings` returns `false`, and `PATCH /settings` ignores any other value.
+
 ## AI service
 
 Not built yet. Use `AI_SERVICE_URL=http://localhost:4020` and run a Prism mock of `docs/api/ai-service.yaml` on port 4020 (`npm run ai:mock`). The mock does not validate requests (see README), so follow the contract carefully.

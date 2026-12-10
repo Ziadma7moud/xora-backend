@@ -32,7 +32,12 @@ async function seed() {
   for (const role of DEFAULT_ROLES) {
     await Role.updateOne({ key: role.key }, { $setOnInsert: role }, { upsert: true });
   }
-  await Settings.updateOne({ key: 'global' }, {}, { upsert: true, setDefaultsOnInsert: true });
+  // Also turns two-step login off in databases seeded before the team postponed it.
+  await Settings.updateOne(
+    { key: 'global' },
+    { $set: { 'security.adminTwoStep': false } },
+    { upsert: true, setDefaultsOnInsert: true },
+  );
 
   const departmentIds = {};
   for (const name of DEPARTMENTS) {
