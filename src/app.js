@@ -3,9 +3,11 @@ import express from 'express';
 import { env } from './config/env.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { contract } from './middleware/openapi.js';
+import { activityLogRoutes } from './modules/activityLogs/activityLogs.routes.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { diagnosisRoutes, medicationRoutes, visitClinicalRoutes } from './modules/clinical/clinical.routes.js';
 import { dashboardRoutes } from './modules/dashboards/dashboards.routes.js';
+import { departmentRoutes } from './modules/departments/departments.routes.js';
 import { healthRoutes } from './modules/health/health.routes.js';
 import { imageRoutes, imagingRequestRoutes, visitImagingRoutes } from './modules/imaging/imaging.routes.js';
 import { meRoutes } from './modules/me/me.routes.js';
@@ -13,6 +15,10 @@ import { notificationRoutes } from './modules/notifications/notifications.routes
 import { patientAuthRoutes } from './modules/patientAuth/patientAuth.routes.js';
 import { patientRoutes } from './modules/patients/patients.routes.js';
 import { queueRoutes } from './modules/queue/queue.routes.js';
+import { roleRoutes } from './modules/roles/roles.routes.js';
+import { settingsRoutes } from './modules/settings/settings.routes.js';
+import { statsRoutes } from './modules/stats/stats.routes.js';
+import { userRoutes } from './modules/users/users.routes.js';
 import { visitRoutes } from './modules/visits/visits.routes.js';
 import { serveUpload } from './services/storage.js';
 
@@ -41,6 +47,12 @@ export function createApp() {
   app.use('/api/imaging-requests', imagingRequestRoutes);
   app.use('/api/images', imageRoutes);
   app.use('/api/dashboard', dashboardRoutes);
+  app.use('/api/users', userRoutes);
+  app.use('/api/roles', roleRoutes);
+  app.use('/api/departments', departmentRoutes);
+  app.use('/api/activity-logs', activityLogRoutes);
+  app.use('/api/stats', statsRoutes);
+  app.use('/api/settings', settingsRoutes);
 
   app.use(notFound);
   app.use(errorHandler);

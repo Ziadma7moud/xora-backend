@@ -1,12 +1,14 @@
 // The AI step: runs in the background after the last view is uploaded, and on retry.
 import { WAIT_MINUTES, priorityFor } from '../../constants/rules.js';
 import { Analysis, ImagingRequest, Settings, User, Visit, XrayImage } from '../../models/index.js';
+import { logActivity } from '../../services/activityLog.js';
 import { AiError, predict } from '../../services/aiClient.js';
 import { toAnalysis } from '../../services/serializers.js';
 import { keyOf, storage } from '../../services/storage.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { withLock } from '../../utils/lock.js';
 import { notify } from '../notifications/notifications.service.js';
+import { clearAlerts } from './alerts.service.js';
 import { saveVisit, timelineEvent } from '../../services/visitChanges.js';
 
 const aiSettings = async () => ((await Settings.findOne({ key: 'global' })) ?? new Settings()).ai;
@@ -27,6 +29,7 @@ export async function startAnalysis(request, visit, user) {
   });
   request.status = 'uploaded';
   await request.save();
+  await clearAlerts(request._id);
   runInBackground(analysis);
 }
 
@@ -125,6 +128,7 @@ async function complete(analysis, request, visit, result, images) {
       link: `/cases/${visit.id}`,
     });
   }
+  await logActivity(null, 'imaging', `AI result received for visit ${visit.visitCode}`);
   await analysis.save();
 }
 
@@ -145,9 +149,14 @@ async function fail(analysis, request, visit, failure) {
     const uploaders = await XrayImage.distinct('uploadedBy', { imagingRequestId: request._id });
     await notify(uploaders, { ...message, link: `/imaging-requests/${request.id}` });
     if ((await aiSettings()).escalateToAdmins) {
-      await notify(await User.distinct('_id', { role: 'admin', status: 'active' }), message);
+      // No patient name: the admin may not see patient data.
+      await notify(await User.distinct('_id', { role: 'admin', status: 'active' }), {
+        ...message,
+        body: `${visit.visitCode}: the AI analysis could not be completed.`,
+      });
     }
   }
+  await logActivity(null, 'imaging', `AI analysis failed for visit ${visit.visitCode}`, 'failed');
 
   // Only our own AI messages are shown to staff; anything else may hold server details.
   analysis.set({
@@ -175,7 +184,7 @@ export async function getForVisit(visitId) {
   return toAnalysis(analysis);
 }
 
-export function retry(requestId) {
+export function retry(requestId, user) {
   return withLock(requestId, async () => {
     const analysis = await findByRequest(requestId);
     if (analysis.status !== 'failed') throw ApiError.conflict('Only a failed analysis can be retried');
@@ -185,6 +194,8 @@ export function retry(requestId) {
     analysis.set({ status: 'processing', attempts: analysis.attempts + 1, startedAt: new Date(), error: null });
     await analysis.save();
     await ImagingRequest.updateOne({ _id: analysis.imagingRequestId }, { status: 'uploaded' });
+    await clearAlerts(analysis.imagingRequestId);
+    await logActivity(user, 'imaging', `Retried the AI analysis of visit ${visit.visitCode}`);
     const data = toAnalysis(analysis);
     runInBackground(analysis);
     return data;

@@ -19,6 +19,7 @@ const imagingRequestSchema = baseSchema({
   requestedAt: { type: Date, default: Date.now },
   verifiedBy: ref('User', { default: null }),
   verifiedAt: { type: Date, default: null },
+  overdueAt: { type: Date, default: null }, // when radiology was told that the wait is too long
 });
 
 imagingRequestSchema.index({ status: 1, requestedAt: 1 });

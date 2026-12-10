@@ -2,12 +2,14 @@
 import { randomBytes } from 'node:crypto';
 import { CLOSED_VISIT_STATUSES } from '../../constants/enums.js';
 import { ImagingRequest, Patient, User, Visit, XrayImage } from '../../models/index.js';
+import { logActivity } from '../../services/activityLog.js';
 import { toImagingRequests, toXrayImages } from '../../services/serializers.js';
 import { keyOf, storage, storedPath } from '../../services/storage.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { withLock } from '../../utils/lock.js';
 import { paging } from '../../utils/pagination.js';
 import { notify } from '../notifications/notifications.service.js';
+import { alertUploadFailed } from './alerts.service.js';
 import { startAnalysis } from './analysis.service.js';
 import { saveVisit, timelineEvent } from '../../services/visitChanges.js';
 
@@ -191,21 +193,28 @@ export function upload(id, file, view, user) {
     }
 
     const key = storageKey(request, visit.visitCode, view, type.extension);
-    await storage.save(key, file.buffer);
-    // A second upload of a view replaces the first.
-    const old = await XrayImage.findOneAndDelete({ imagingRequestId: request._id, view });
-    const image = await XrayImage.create({
-      imagingRequestId: request._id,
-      visitId: visit._id,
-      patient: request.patient,
-      view,
-      fileUrl: storedPath(key),
-      fileName: file.originalname,
-      mimeType: type.mimeType,
-      sizeBytes: file.size,
-      uploadedBy: user._id,
-    });
-    if (old) await storage.remove(keyOf(old.fileUrl));
+    let image;
+    try {
+      await storage.save(key, file.buffer);
+      // A second upload of a view replaces the first.
+      const old = await XrayImage.findOneAndDelete({ imagingRequestId: request._id, view });
+      image = await XrayImage.create({
+        imagingRequestId: request._id,
+        visitId: visit._id,
+        patient: request.patient,
+        view,
+        fileUrl: storedPath(key),
+        fileName: file.originalname,
+        mimeType: type.mimeType,
+        sizeBytes: file.size,
+        uploadedBy: user._id,
+      });
+      if (old) await storage.remove(keyOf(old.fileUrl));
+    } catch (err) {
+      await alertUploadFailed(request, file.originalname, user);
+      throw err;
+    }
+    await logActivity(user, 'imaging', `Uploaded the ${view} X-ray of visit ${visit.visitCode}`);
 
     const uploaded = await XrayImage.distinct('view', { imagingRequestId: request._id });
     if (request.views.every((v) => uploaded.includes(v))) await startAnalysis(request, visit, user);

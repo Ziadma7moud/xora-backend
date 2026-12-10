@@ -24,6 +24,7 @@ import {
   toVisit,
   toXrayImages,
 } from '../../services/serializers.js';
+import { logActivity } from '../../services/activityLog.js';
 import { saveVisit, timelineEvent } from '../../services/visitChanges.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { escapeRegex } from '../../utils/escapeRegex.js';
@@ -194,6 +195,7 @@ export function complete(visitId, user) {
       body: `${patient.fullName} · ${visit.visitCode} was completed.`,
       link: `/visits/${visit.id}`,
     });
+    await logActivity(user, 'clinical', `Completed visit ${visit.visitCode}`);
     return toVisit(visit);
   });
 }

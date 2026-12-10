@@ -27,7 +27,8 @@ export async function search(req, res) {
 }
 
 export async function register(req, res) {
-  sendCreated(res, await service.register({ ...editableFields(req.body), nationalId: req.body.nationalId }));
+  const fields = { ...editableFields(req.body), nationalId: req.body.nationalId };
+  sendCreated(res, await service.register(fields, req.auth.user));
 }
 
 export async function getOne(req, res) {
@@ -35,7 +36,8 @@ export async function getOne(req, res) {
 }
 
 export async function update(req, res) {
-  sendOk(res, await service.update(req.params.id, editableFields(req.body), req.body.nationalId));
+  const { nationalId } = req.body;
+  sendOk(res, await service.update(req.params.id, editableFields(req.body), nationalId, req.auth.user));
 }
 
 export async function visits(req, res) {

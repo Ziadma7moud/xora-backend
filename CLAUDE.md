@@ -70,6 +70,14 @@ The back-end waits up to 30 seconds, retries once on failure, then marks the ana
 The contract names are `receptionist`, `doctor`, `radiographer`, `admin` (staff, `users` collection) and `patient` (`patients` collection).
 Each operation's `x-roles` in the contract decides who may call it. `src/middleware/openapi.js` enforces this for every route, so routes do not need their own role checks.
 
+## Admin and patient data
+
+- The admin manages staff, roles, departments and settings, and never sees patient medical data.
+- `GET /visits/{id}` allows the admin (contract), so it strips the phone and everything medical for that role.
+- The admin role cannot be given a patient, imaging, analysis or clinical permission (409). Locked permissions cannot be removed (409).
+- Permissions are what the screens show. Access to endpoints comes only from `x-roles`.
+- The activity log and notifications to admins name patients and visits by code only. Record important actions with `logActivity` (`src/services/activityLog.js`).
+
 ## Code conventions
 
 - One folder per module in `src/modules/<name>/` with `*.routes.js`, `*.controller.js` and `*.service.js`. Mount it in `src/app.js`.
@@ -94,5 +102,5 @@ Each operation's `x-roles` in the contract decides who may call it. `src/middlew
 - `POST /visits/{id}/assign` pushes the `assigned` timeline event: the queue fairness rule counts those.
 - Step 3, imaging: all 11 imaging endpoints, AI call in the background, local file storage (`src/services/storage.js`). Done.
 - Step 4, doctor: the 7 clinical endpoints (completion builds PDFs with `pdfkit`), assign, start-review, the radiology, doctor and admin dashboards, overdue notifications. Done.
-- Not built: the 13 admin endpoints and the 21 patient app endpoints (auth is built). Calls return 404 `NOT_FOUND`.
-- Nothing writes the activity log yet. The admin module must, or the admin dashboard's `recentActivity` stays empty.
+- Step 5, admin: Arabic PDFs, the 13 admin endpoints, the activity log, radiology alerts. Done.
+- Not built: the patient app endpoints except auth. Calls return 404 `NOT_FOUND`.

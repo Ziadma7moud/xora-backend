@@ -1,4 +1,5 @@
 import { sendNoContent, sendOk } from '../../utils/respond.js';
+import { logActivity } from '../../services/activityLog.js';
 import { revokeToken } from '../../services/jwt.js';
 import * as service from './auth.service.js';
 
@@ -9,6 +10,7 @@ export async function login(req, res) {
 
 export async function logout(req, res) {
   await revokeToken(req.auth.token);
+  await logActivity(req.auth.user, 'auth', 'Signed out');
   sendNoContent(res);
 }
 

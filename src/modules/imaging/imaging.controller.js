@@ -29,7 +29,7 @@ export async function getAnalysis(req, res) {
 }
 
 export async function retryAnalysis(req, res) {
-  sendOk(res, await analysis.retry(req.params.id));
+  sendOk(res, await analysis.retry(req.params.id, req.auth.user));
 }
 
 export async function markReviewed(req, res) {

@@ -1,5 +1,6 @@
 import { env } from '../../config/env.js';
 import { User } from '../../models/index.js';
+import { logActivity } from '../../services/activityLog.js';
 import { issueLinkToken, useLinkToken } from '../../services/authTokens.js';
 import { signToken } from '../../services/jwt.js';
 import { sendEmail } from '../../services/mailer.js';
@@ -20,9 +21,12 @@ export async function login(email, password) {
   const passwordIsRight = await verifyPassword(password, user?.passwordHash);
   // One message for every case, so it never reveals which emails exist or are inactive.
   if (!passwordIsRight || user.status !== 'active') {
+    await logActivity(user, 'auth', 'Failed sign-in', 'failed');
     throw ApiError.unauthorized('Invalid email or password');
   }
-  return startSession(user);
+  const session = await startSession(user);
+  await logActivity(user, 'auth', 'Signed in');
+  return session;
 }
 
 export async function forgotPassword(email) {
@@ -41,6 +45,7 @@ export async function resetPassword(resetToken, newPassword) {
   user.passwordHash = await hashPassword(newPassword);
   user.passwordChangedAt = new Date();
   await user.save();
+  await logActivity(user, 'auth', 'Reset their password');
 }
 
 export async function acceptInvite(inviteToken, password) {
@@ -52,5 +57,7 @@ export async function acceptInvite(inviteToken, password) {
   user.passwordHash = await hashPassword(password);
   user.passwordChangedAt = new Date();
   user.status = 'active';
-  return startSession(user);
+  const session = await startSession(user);
+  await logActivity(user, 'auth', 'Accepted the invite and signed in');
+  return session;
 }

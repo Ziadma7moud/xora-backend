@@ -2,6 +2,7 @@ import { createApp } from './app.js';
 import { connectDb, disconnectDb } from './config/db.js';
 import { env } from './config/env.js';
 import { OVERDUE_CHECK_MS } from './constants/rules.js';
+import { flagOverdueImaging } from './modules/imaging/alerts.service.js';
 import { resumeAnalyses } from './modules/imaging/analysis.service.js';
 import { flagOverdueVisits } from './modules/queue/queue.service.js';
 
@@ -16,7 +17,8 @@ try {
 // Analyses that were running when the server last stopped.
 await resumeAnalyses();
 
-const checkOverdue = () => flagOverdueVisits().catch((err) => console.error('Overdue check failed', err));
+const checkOverdue = () =>
+  Promise.all([flagOverdueVisits(), flagOverdueImaging()]).catch((err) => console.error('Overdue check failed', err));
 checkOverdue();
 setInterval(checkOverdue, OVERDUE_CHECK_MS).unref();
 

@@ -1,3 +1,14 @@
+// Permissions that open patient data. The admin role can never have them.
+export const MEDICAL_PERMISSIONS = [
+  'patients.write',
+  'patients.view',
+  'imaging.view',
+  'imaging.upload',
+  'analysis.view',
+  'clinical.view',
+  'clinical.write',
+];
+
 // Starting permissions of each staff role. An admin can change them, except the locked ones.
 export const DEFAULT_ROLES = [
   {

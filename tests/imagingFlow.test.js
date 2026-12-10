@@ -8,8 +8,10 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { after, before, beforeEach, describe, test } from 'node:test';
+import { flagOverdueImaging } from '../src/modules/imaging/alerts.service.js';
 import { resumeAnalyses } from '../src/modules/imaging/analysis.service.js';
-import { Analysis, ImagingRequest, Notification, Visit, XrayImage } from '../src/models/index.js';
+import { ActivityLog, Analysis, ImagingRequest, Notification, Visit, XrayImage } from '../src/models/index.js';
+import { storage } from '../src/services/storage.js';
 
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
 const PNG = Buffer.from('89504e470d0a1a0a01020304', 'hex');
@@ -545,5 +547,83 @@ describe('analysis and images', () => {
       assertOk(await call('GET', `/imaging-requests${query}`, by('radiographer'))).map((r) => r.id);
     assert.deepEqual(await ids('?uploadedBy=me'), [request.id]);
     assert.deepEqual(await ids(''), []);
+  });
+});
+
+// ---------- activity log and radiology alerts ----------
+
+const alerts = async () => assertOk(await call('GET', '/dashboard/radiology', by('radiographer'))).alerts;
+const actions = async () => (await ActivityLog.find({ module: 'imaging' }).sort({ at: 1, _id: 1 })).map((l) => l.action);
+
+describe('activity log of the imaging flow', () => {
+  test('records the uploads and the AI result', async () => {
+    const { visit } = await analyzed();
+    assert.deepEqual(await actions(), [
+      `Uploaded the AP X-ray of visit ${visit.visitCode}`,
+      `Uploaded the Lateral X-ray of visit ${visit.visitCode}`,
+      `AI result received for visit ${visit.visitCode}`,
+    ]);
+  });
+});
+
+describe('radiology alerts', () => {
+  test('a failed analysis raises one, and a retry clears it', async () => {
+    ai.reply = () => ({ status: 500, body: {} });
+    const { patient, visit, request } = await verified();
+    await uploadBoth(request.id);
+    await settled(request.id);
+
+    const [alert, ...others] = await alerts();
+    assert.equal(others.length, 0);
+    assert.equal(alert.type, 'analysis_failed');
+    assert.equal(alert.link, `/imaging-requests/${request.id}`);
+    assert.equal((await ActivityLog.findOne({ result: 'failed' })).action, `AI analysis failed for visit ${visit.visitCode}`);
+    const toAdmin = await Notification.findOne({ user: as.admin.user._id });
+    assert.ok(!toAdmin.body.includes(patient.fullName), 'the admin gets no patient name');
+
+    ai.reply = answer(78);
+    assertOk(await retry(request.id, 'admin'));
+    await settled(request.id);
+    assert.deepEqual(await alerts(), []);
+    assert.ok((await actions()).includes(`Retried the AI analysis of visit ${visit.visitCode}`));
+  });
+
+  test('an X-ray that waits too long raises one, once, until it is uploaded', async () => {
+    const { patient, request } = await verified();
+    await flagOverdueImaging();
+    assert.deepEqual(await alerts(), []);
+
+    const later = new Date(Date.now() + 31 * 60_000);
+    await flagOverdueImaging(later);
+    await flagOverdueImaging(later);
+    const [alert, ...others] = await alerts();
+    assert.equal(others.length, 0);
+    assert.equal(alert.title, 'Imaging request overdue');
+    assert.ok(alert.body.includes(patient.fullName));
+
+    await uploadBoth(request.id);
+    await settled(request.id);
+    assert.deepEqual(await alerts(), []);
+  });
+
+  test('a cancelled visit takes its alert with it', async () => {
+    const { visit } = await verified();
+    await flagOverdueImaging(new Date(Date.now() + 31 * 60_000));
+    assert.equal((await alerts()).length, 1);
+    assertOk(await call('POST', `/visits/${visit.id}/cancel`, { ...by('receptionist'), body: { reason: 'Left' } }));
+    assert.deepEqual(await alerts(), []);
+  });
+
+  test('an upload the server cannot save raises one', async (t) => {
+    const { patient, request } = await verified();
+    t.mock.method(storage, 'save', async () => {
+      throw new Error('disk full');
+    });
+    t.mock.method(console, 'error', () => {});
+    assertError(await upload(request.id, 'AP'), 500, 'SERVER_ERROR');
+
+    const [alert] = await alerts();
+    assert.equal(alert.title, 'Upload interrupted');
+    assert.equal(alert.body, `wrist.jpg for ${patient.fullName} was not saved. Retry the upload.`);
   });
 });

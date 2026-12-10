@@ -118,7 +118,51 @@ exam is assign, start-review and the clinical writes. The timeline event `first_
 
 ## 12. Dashboard data with no source
 
-- `GET /dashboard/radiology` `alerts` are unread `system` notifications about an imaging request, like
-  the front-end mock. No endpoint reports an interrupted upload, so the list is empty today.
-- `GET /dashboard/admin` `recentActivity` reads the activity log, which nothing writes yet.
-- The contract does not say which staff `staffByRole` counts. The back-end counts active accounts.
+- The contract does not say what `GET /dashboard/radiology` `alerts` holds. The back-end returns
+  unread notifications about an imaging request: `system` ones (like the front-end mock) for an X-ray
+  not uploaded within 30 minutes and for an upload the server could not save, and `analysis_failed`
+  ones. A connection that drops during an upload never reaches the server, so it raises no alert.
+- The contract does not say which staff `staffByRole` and `RoleInfo.staffCount` count. The back-end
+  counts active accounts.
+
+## 13. The admin and patient data
+
+The admin may not see patient medical data, but `GET /visits/{id}` lists `admin` in `x-roles`.
+
+**What the back-end does.** For an admin it leaves out `reasonForVisit`, sends `priority`,
+`maxWaitMinutes`, `disposition` and `cancelReason` as `null`, and gives no patient phone.
+
+`POST /imaging-requests/{id}/analysis/retry` also allows the admin, but no admin response holds an
+imaging request id.
+
+## 14. Roles and permissions
+
+- Changing a role's permissions does not change which endpoints it may call: `x-roles` fixes that.
+- The contract only says locked permissions are refused. The back-end also refuses (409) to give the
+  admin role any permission that opens patient data.
+
+## 15. Staff accounts
+
+- No endpoint sends an invite again. `PATCH /users/{id}/status` with `active` does it for an account
+  that never set a password, and answers with status `invited`.
+- The Figma "Unlock" action has no endpoint and `UserStatus` has no "locked". Accounts are never
+  locked, so no `account_locked` notification is sent.
+- `PATCH /users/{id}/status` and `PATCH /users/{id}` also answer 404 and 409, which are not listed
+  (own account, own role, the only active admin).
+
+## 16. Departments
+
+- No endpoint creates, edits or removes a department. They come from `npm run seed`.
+- There is no shift schedule. `staffOnShift` counts staff who signed in during the last 12 hours.
+- Visits do not belong to a department. A card shows the work of the role most of its staff have, and
+  `load` is `high` when that work has something overdue.
+
+## 17. Statistics and settings
+
+- Weeks start on Monday (UTC). Visits with no priority and cancelled visits are not counted.
+- `averageWaitMinutes` runs from the AI result to a doctor taking the case. A priority with no such
+  case is left out.
+- The "Export" buttons have no endpoint.
+- `notifications.lockedAccountEmail`, `dailySummary` and `dailySummaryAt` are saved, but no such
+  email is sent yet.
+- The contract gives `ai.retries` no limit. The back-end accepts 0 to 5.

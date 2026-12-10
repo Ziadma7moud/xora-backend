@@ -1,4 +1,5 @@
 import { Patient, Visit } from '../../models/index.js';
+import { logActivity } from '../../services/activityLog.js';
 import { toPatient, toPatientLimited, toPatientSummaries, toVisitSummaries } from '../../services/serializers.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { escapeRegex } from '../../utils/escapeRegex.js';
@@ -36,13 +37,14 @@ export async function search(query) {
 }
 
 // A phone number may already be in use (a mother and her child), so it is never checked.
-export async function register(fields) {
+export async function register(fields, user) {
   rejectFutureBirth(fields.dateOfBirth);
   const existing = await Patient.findOne({ nationalId: fields.nationalId });
   if (existing) throw alreadyRegistered(existing);
 
+  let patient;
   try {
-    return await toPatient(await Patient.create({ ...fields, patientCode: await nextPatientCode() }));
+    patient = await Patient.create({ ...fields, patientCode: await nextPatientCode() });
   } catch (err) {
     // Two desks registering the same person at the same moment.
     if (err.code === 11000 && err.keyPattern?.nationalId) {
@@ -50,6 +52,8 @@ export async function register(fields) {
     }
     throw err;
   }
+  await logActivity(user, 'patients', `Registered patient ${patient.patientCode}`);
+  return toPatient(patient);
 }
 
 export async function getFile(id, role) {
@@ -57,7 +61,7 @@ export async function getFile(id, role) {
   return role === 'radiographer' ? toPatientLimited(patient) : toPatient(patient);
 }
 
-export async function update(id, changes, nationalId) {
+export async function update(id, changes, nationalId, user) {
   const patient = await findPatient(id);
   if (nationalId !== undefined && nationalId !== patient.nationalId) {
     throw ApiError.validation('nationalId cannot be changed', { nationalId: 'cannot be changed' });
@@ -74,6 +78,7 @@ export async function update(id, changes, nationalId) {
     }
     throw err;
   }
+  await logActivity(user, 'patients', `Edited patient ${patient.patientCode}`);
   return toPatient(patient);
 }
 

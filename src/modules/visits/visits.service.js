@@ -1,11 +1,13 @@
 import { isValidObjectId } from 'mongoose';
 import { OPEN_VISIT_STATUSES } from '../../constants/enums.js';
-import { Patient, User, Visit } from '../../models/index.js';
+import { ImagingRequest, Patient, User, Visit } from '../../models/index.js';
+import { logActivity } from '../../services/activityLog.js';
 import { toVisit, toVisitSummaries } from '../../services/serializers.js';
 import { timelineEvent } from '../../services/visitChanges.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { paging } from '../../utils/pagination.js';
 import { nextVisitCode } from '../../utils/sequence.js';
+import { clearAlerts } from '../imaging/alerts.service.js';
 import { notify } from '../notifications/notifications.service.js';
 import { orderQueue } from '../queue/queue.service.js';
 
@@ -56,25 +58,30 @@ export async function open(patientId, reasonForVisit, user) {
   if (!patient) throw ApiError.notFound('Patient not found');
   if (await Visit.exists({ patient: patient._id, status: { $in: OPEN_VISIT_STATUSES } })) throw alreadyOpen();
 
+  let visit;
   try {
-    const visit = await Visit.create({
+    visit = await Visit.create({
       visitCode: await nextVisitCode(),
       patient: patient._id,
       reasonForVisit,
       createdBy: user._id,
       timeline: [{ event: 'visit_created', label: 'Visit opened at reception', by: user.name }],
     });
-    return await toVisit(visit);
   } catch (err) {
     if (err.code === 11000 && err.keyPattern?.patient) throw alreadyOpen();
     throw err;
   }
+  await logActivity(user, 'visits', `Opened visit ${visit.visitCode}`);
+  return toVisit(visit);
 }
 
+// The admin sees where a visit stands, but nothing medical about it.
 export async function getDetails(id, role) {
   const visit = await Visit.findById(id);
   if (!visit) throw ApiError.notFound('Visit not found');
-  return toVisit(visit, { limitedPatient: role === 'radiographer' });
+  const data = await toVisit(visit, { limitedPatient: ['radiographer', 'admin'].includes(role) });
+  if (role !== 'admin') return data;
+  return { ...data, reasonForVisit: undefined, priority: null, maxWaitMinutes: null, disposition: null, cancelReason: null };
 }
 
 export async function cancel(id, reason, user) {
@@ -89,7 +96,11 @@ export async function cancel(id, reason, user) {
     },
     { returnDocument: 'after' },
   );
-  if (visit) return toVisit(visit);
+  if (visit) {
+    await clearAlerts(...(await ImagingRequest.distinct('_id', { visitId: visit._id })));
+    await logActivity(user, 'visits', `Cancelled visit ${visit.visitCode}`);
+    return toVisit(visit);
+  }
 
   if (!(await Visit.exists({ _id: id }))) throw ApiError.notFound('Visit not found');
   throw ApiError.conflict('This visit is already closed');

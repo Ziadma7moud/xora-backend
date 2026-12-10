@@ -7,6 +7,7 @@ import {
   toNotification,
   toPatientSummaries,
 } from '../../services/serializers.js';
+import { ALERT_TYPES } from '../imaging/alerts.service.js';
 import { getQueue } from '../queue/queue.service.js';
 
 const RECENT = 5;
@@ -40,8 +41,9 @@ export async function radiology(user) {
     ImagingRequest.find({ status: { $in: ['pending', 'verified'] }, visitId: { $nin: cancelled } })
       .sort({ requestedAt: 1, _id: 1 }),
     uploadedToday(),
-    // "Upload alerts": unread system messages about an imaging request.
-    Notification.find({ user: user._id, read: false, type: 'system', link: /^\/imaging-requests\// })
+    // "Upload alerts": unread problems with an imaging request (interrupted upload, overdue
+    // request, failed AI).
+    Notification.find({ user: user._id, read: false, type: { $in: ALERT_TYPES }, link: /^\/imaging-requests\// })
       .sort({ createdAt: -1 }),
   ]);
   return {

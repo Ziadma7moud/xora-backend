@@ -98,17 +98,18 @@ describe('GET /visits/{id}', () => {
 
   test('gives the details to every staff role', async () => {
     const visit = await makeVisit(patient, as.receptionist.user);
-    for (const role of ['receptionist', 'doctor', 'admin']) {
-      const found = assertOk(await get(visit.id, role));
-      assert.equal(found.visitCode, visit.visitCode);
-      assert.equal(found.patient.phone, patient.phone);
+    for (const role of ['receptionist', 'doctor', 'radiographer', 'admin']) {
+      assert.equal(assertOk(await get(visit.id, role)).visitCode, visit.visitCode);
     }
+    assert.equal(assertOk(await get(visit.id, 'doctor')).patient.phone, patient.phone);
   });
 
-  test('hides the phone from radiographers', async () => {
+  test('hides the phone from radiographers and admins', async () => {
     const visit = await makeVisit(patient, as.receptionist.user);
-    const found = assertOk(await get(visit.id, 'radiographer'));
-    assert.deepEqual(Object.keys(found.patient).sort(), ['age', 'fullName', 'gender', 'id', 'patientCode']);
+    for (const role of ['radiographer', 'admin']) {
+      const found = assertOk(await get(visit.id, role));
+      assert.deepEqual(Object.keys(found.patient).sort(), ['age', 'fullName', 'gender', 'id', 'patientCode']);
+    }
   });
 
   test('answers 404 for an unknown visit', async () => {

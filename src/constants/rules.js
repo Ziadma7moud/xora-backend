@@ -17,6 +17,15 @@ export const READY_STATUSES = Object.freeze(['waiting_doctor', 'called', 'in_rev
 export const OVERDUE_STATUSES = Object.freeze(['waiting_doctor', 'called']);
 export const OVERDUE_CHECK_MS = 30_000;
 
+// An X-ray not uploaded this long after the order raises a radiology alert.
+export const IMAGING_OVERDUE_MINUTES = 30;
+
+// Staff who signed in this recently count as "on shift" in the department overview.
+export const SHIFT_HOURS = 12;
+
+// The most automatic AI retries an admin can set.
+export const MAX_AI_RETRIES = 5;
+
 export function priorityFor(suspicion) {
   if (suspicion >= PRIORITY_THRESHOLDS.critical) return 'critical';
   if (suspicion >= PRIORITY_THRESHOLDS.urgent) return 'urgent';

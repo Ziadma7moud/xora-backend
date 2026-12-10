@@ -94,8 +94,13 @@ All paths start with `/api`.
 | | `POST /visits/{id}/complete` | doctor |
 | | `GET /diagnoses/codes`, `GET /medications` | doctor |
 | Dashboards | `GET /dashboard/reception`, `/radiology`, `/doctor`, `/admin` | the role in the path (`/radiology`: radiographer) |
+| Staff | `GET /users`, `POST /users`, `GET /users/{id}`, `PATCH /users/{id}`, `PATCH /users/{id}/status` | admin |
+| Roles | `GET /roles`, `PATCH /roles/{key}` | admin |
+| Departments | `GET /departments`, `GET /departments/overview` | admin |
+| Activity, stats | `GET /activity-logs`, `GET /stats` | admin |
+| Settings | `GET /settings`, `PATCH /settings` | admin |
 
-Every other endpoint of the contract answers 404 `NOT_FOUND`.
+The patient app endpoints (except its auth) are not built yet and answer 404 `NOT_FOUND`.
 
 Good to know:
 
@@ -103,6 +108,18 @@ Good to know:
 - `GET /visits?date=` takes `today` or `YYYY-MM-DD`. Days are in UTC.
 - Encode query values (`encodeURIComponent`). A raw reserved character such as `,` or `:` in `search` answers 400.
 - Open questions about the contract are in [docs/CONTRACT_GAPS.md](docs/CONTRACT_GAPS.md).
+
+## The admin
+
+- The admin never sees patient medical data. `GET /visits/{id}` gives the admin the status and timeline only.
+- `POST /users` creates an `invited` account and prints the invite link in the API terminal. To send a new invite, `PATCH /users/{id}/status` with `active`.
+- Deactivating an account logs the person out at once. A doctor's open cases go back to the queue.
+- 409 `CONFLICT`: changing your own role, deactivating yourself, removing a locked permission, or giving the admin role a permission that opens patient data.
+- The activity log records sign-ins, staff, role and settings changes, patients, visits, uploads, AI results and completed cases.
+
+## Radiology alerts
+
+`GET /dashboard/radiology` returns `alerts` for: an X-ray not uploaded within 30 minutes, a failed AI analysis, and an upload the server could not save. An alert goes away when the problem is solved, or when it is marked as read.
 
 ## The doctor's case
 
