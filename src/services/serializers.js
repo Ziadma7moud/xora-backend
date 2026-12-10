@@ -1,7 +1,7 @@
 // Turn documents into the exact shapes of the contract.
 import { DEFAULT_ROLES } from '../constants/roles.js';
 import { OPEN_VISIT_STATUSES } from '../constants/enums.js';
-import { Role, Visit } from '../models/index.js';
+import { Analysis, Role, Visit, XrayImage } from '../models/index.js';
 
 async function permissionsOf(roleKey) {
   const role = await Role.findOne({ key: roleKey }).lean();
@@ -45,4 +45,121 @@ export async function toPatient(patient) {
     appActivated: patient.appActivated,
     createdAt: patient.createdAt,
   };
+}
+
+// Contract schema: PatientSummary. One query for the whole list.
+export async function toPatientSummaries(patients) {
+  const withOpenVisit = await Visit.distinct('patient', {
+    patient: { $in: patients.map((p) => p._id) },
+    status: { $in: OPEN_VISIT_STATUSES },
+  });
+  const open = new Set(withOpenVisit.map(String));
+  return patients.map((patient) => ({
+    id: patient.id,
+    patientCode: patient.patientCode,
+    fullName: patient.fullName,
+    age: patient.age,
+    gender: patient.gender,
+    phone: patient.phone,
+    hasOpenVisit: open.has(patient.id),
+    isIncomplete: patient.isIncomplete,
+    createdAt: patient.createdAt,
+  }));
+}
+
+// Contract schema: PatientLimited (what radiology may see)
+export function toPatientLimited(patient) {
+  return {
+    id: patient.id,
+    patientCode: patient.patientCode,
+    fullName: patient.fullName,
+    dateOfBirth: patient.dateOfBirth,
+    age: patient.age,
+    gender: patient.gender,
+  };
+}
+
+// Contract schema: VisitSummary
+export async function toVisitSummaries(visits) {
+  await Visit.populate(visits, [{ path: 'patient' }, { path: 'assignedDoctor' }]);
+  const summaries = await toPatientSummaries(visits.map((v) => v.patient));
+  return visits.map((visit, i) => ({
+    id: visit.id,
+    visitCode: visit.visitCode,
+    patient: summaries[i],
+    reasonForVisit: visit.reasonForVisit,
+    arrivalTime: visit.arrivalTime,
+    status: visit.status,
+    priority: visit.priority,
+    dueAt: visit.dueAt,
+    assignedDoctor: visit.assignedDoctor
+      ? { id: visit.assignedDoctor.id, name: visit.assignedDoctor.name }
+      : null,
+  }));
+}
+
+// Contract schema: Visit. `limitedPatient` hides what radiology may not see.
+export async function toVisit(visit, { limitedPatient = false } = {}) {
+  const [summary] = await toVisitSummaries([visit]);
+  await visit.populate('createdBy');
+  if (limitedPatient) {
+    const { id, patientCode, fullName, age, gender } = summary.patient;
+    summary.patient = { id, patientCode, fullName, age, gender };
+  }
+  return {
+    ...summary,
+    prioritySetAt: visit.prioritySetAt,
+    maxWaitMinutes: visit.maxWaitMinutes,
+    fairnessApplied: visit.fairnessApplied,
+    disposition: visit.disposition,
+    completedAt: visit.completedAt,
+    cancelReason: visit.cancelReason,
+    createdBy: visit.createdBy?.name,
+    timeline: visit.timeline.map(({ event, label, at, by }) => ({ event, label, at, by })),
+  };
+}
+
+// Contract schema: ImagingRequest
+export async function toImagingRequests(requests) {
+  await Promise.all(
+    requests.map((r) => r.populate([{ path: 'patient' }, { path: 'visitId' }, { path: 'requestedBy' }])),
+  );
+  const ids = requests.map((r) => r._id);
+  const [images, analyses] = await Promise.all([
+    XrayImage.find({ imagingRequestId: { $in: ids } }).sort({ uploadedAt: 1 }),
+    Analysis.find({ imagingRequestId: { $in: ids } }),
+  ]);
+
+  return requests.map((request) => {
+    const own = images.filter((image) => image.imagingRequestId.equals(request._id));
+    const analysis = analyses.find((a) => a.imagingRequestId.equals(request._id));
+    // The wait ends when the images are in.
+    const isWaiting = ['pending', 'verified'].includes(request.status);
+    const waitedUntil = isWaiting ? Date.now() : (own.at(-1)?.uploadedAt.getTime() ?? Date.now());
+    return {
+      id: request.id,
+      visitId: request.visitId.id,
+      visitCode: request.visitId.visitCode,
+      patient: toPatientLimited(request.patient),
+      exam: request.exam,
+      bodyPart: request.bodyPart,
+      side: request.side,
+      views: [...request.views],
+      clinicalNote: request.clinicalNote,
+      positioningNote: request.positioningNote,
+      status: request.status,
+      requestedBy: request.requestedBy?.name,
+      requestedAt: request.requestedAt,
+      waitingMinutes: Math.max(0, Math.floor((waitedUntil - request.requestedAt.getTime()) / 60_000)),
+      verifiedAt: request.verifiedAt,
+      uploadedViews: own.map((image) => image.view),
+      analysisStatus: analysis?.status ?? 'pending',
+    };
+  });
+}
+
+// Contract schema: Notification
+export function toNotification(notification) {
+  const { id, type, title, body, link, read, createdAt } = notification;
+  return { id, type, title, body, link, read, createdAt };
 }

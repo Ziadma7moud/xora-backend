@@ -20,8 +20,21 @@ function allowNulls(node) {
   return { anyOf: [rest, { enum: [null] }] };
 }
 
+// GET /patients/{id} gives radiographers "the limited fields only", but its response schema is the
+// full Patient. This lets our in-memory copy accept exactly the limited shape too, and nothing in
+// between. See docs/CONTRACT_GAPS.md.
+function allowLimitedPatient(spec) {
+  const { properties } = spec.components.schemas.PatientLimited;
+  const body = spec.paths['/patients/{id}'].get.responses['200'].content['application/json'].schema;
+  const { data } = body.allOf[1].properties;
+  body.allOf[1].properties.data = {
+    anyOf: [data, { type: 'object', properties, required: Object.keys(properties), additionalProperties: false }],
+  };
+  return spec;
+}
+
 // The contract also lists the Prism mock, which has no /api prefix. Only /api is ours.
-const apiSpec = { ...allowNulls(openapiSpec), servers: [{ url: '/api' }] };
+const apiSpec = { ...allowLimitedPatient(allowNulls(openapiSpec)), servers: [{ url: '/api' }] };
 
 async function bearerAuth(req) {
   try {

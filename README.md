@@ -56,6 +56,45 @@ Invoke-RestMethod http://localhost:5000/api/auth/login -Method Post -ContentType
   -Body '{"email":"karim.adel@xora-hospital.eg","password":"Str0ngPass!"}'
 ```
 
+## Tests
+
+```powershell
+npm test
+```
+
+The tests need only the MongoDB service. They use their own `xora_test_*` databases and drop them afterwards, so your data is safe.
+
+## What is built
+
+All paths start with `/api`.
+
+| Module | Endpoints | Who |
+| --- | --- | --- |
+| Staff auth | `POST /auth/login`, `/auth/logout`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/accept-invite` | public; logout: all staff |
+| Patient auth | `POST /patient/auth/activate/start`, `/activate/verify`, `/activate/complete`, `/login`, `/forgot-password`, `/reset-password` | public |
+| Me | `GET /me`, `PATCH /me`, `PATCH /me/password` | all staff |
+| Notifications | `GET /notifications`, `PATCH /notifications/{id}/read`, `PATCH /notifications/read-all` | all staff |
+| Patients | `GET /patients`, `POST /patients` | receptionist, doctor (register: receptionist only) |
+| | `GET /patients/{id}` | receptionist, doctor, radiographer (limited fields) |
+| | `PATCH /patients/{id}` | receptionist |
+| | `GET /patients/{id}/visits` | receptionist, doctor |
+| Visits | `GET /visits`, `POST /visits` | receptionist, doctor (open: receptionist only) |
+| | `GET /visits/{id}` | all staff |
+| | `POST /visits/{id}/cancel` | receptionist, doctor |
+| Queue | `GET /queue` | receptionist, doctor |
+| Imaging (reads only) | `GET /imaging-requests` | radiographer |
+| | `GET /imaging-requests/{id}` | radiographer, doctor |
+| Dashboards | `GET /dashboard/reception` | receptionist |
+
+Every other endpoint of the contract answers 404 `NOT_FOUND`.
+
+Good to know:
+
+- There is no separate "confirm visit" call: `POST /visits` puts the patient in the doctor queue.
+- `GET /visits?date=` takes `today` or `YYYY-MM-DD`. Days are in UTC.
+- Encode query values (`encodeURIComponent`). A raw reserved character such as `,` or `:` in `search` answers 400.
+- Open questions about the contract are in [docs/CONTRACT_GAPS.md](docs/CONTRACT_GAPS.md).
+
 ## Emails and SMS
 
 No provider is connected yet. Reset links and OTP codes are printed in the API terminal.
@@ -79,4 +118,5 @@ src/
   scripts/        seed, AI mock spec
   services/       JWT, OTPs and links, email/SMS, response shapes
   utils/          errors, response envelopes, passwords, code numbers
+tests/            automated tests, one file per module
 ```

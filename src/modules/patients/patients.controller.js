@@ -1,0 +1,43 @@
+import { sendCreated, sendOk } from '../../utils/respond.js';
+import * as service from './patients.service.js';
+
+// Only these may come from the request body. nationalId is added at registration only.
+const EDITABLE = [
+  'fullName',
+  'dateOfBirth',
+  'gender',
+  'phone',
+  'emergencyContact',
+  'allergies',
+  'medicalConditions',
+];
+
+function editableFields(body) {
+  const fields = Object.fromEntries(EDITABLE.filter((key) => body[key] !== undefined).map((key) => [key, body[key]]));
+  if (fields.emergencyContact) {
+    const { name, phone } = fields.emergencyContact;
+    fields.emergencyContact = { name, phone };
+  }
+  return fields;
+}
+
+export async function search(req, res) {
+  const { items, meta } = await service.search(req.query);
+  sendOk(res, items, meta);
+}
+
+export async function register(req, res) {
+  sendCreated(res, await service.register({ ...editableFields(req.body), nationalId: req.body.nationalId }));
+}
+
+export async function getOne(req, res) {
+  sendOk(res, await service.getFile(req.params.id, req.auth.role));
+}
+
+export async function update(req, res) {
+  sendOk(res, await service.update(req.params.id, editableFields(req.body), req.body.nationalId));
+}
+
+export async function visits(req, res) {
+  sendOk(res, await service.visitHistory(req.params.id));
+}

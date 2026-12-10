@@ -1,0 +1,84 @@
+import { Patient, Visit } from '../../models/index.js';
+import { toPatient, toPatientLimited, toPatientSummaries, toVisitSummaries } from '../../services/serializers.js';
+import { ApiError } from '../../utils/ApiError.js';
+import { paging } from '../../utils/pagination.js';
+import { nextPatientCode } from '../../utils/sequence.js';
+
+const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+async function findPatient(id) {
+  const patient = await Patient.findById(id);
+  if (!patient) throw ApiError.notFound('Patient not found');
+  return patient;
+}
+
+function rejectFutureBirth(dateOfBirth) {
+  if (dateOfBirth && dateOfBirth > new Date().toISOString().slice(0, 10)) {
+    throw ApiError.validation('dateOfBirth cannot be in the future', { dateOfBirth: 'cannot be in the future' });
+  }
+}
+
+const alreadyRegistered = (existing) =>
+  ApiError.conflict('This national ID is already registered', { existingPatientId: existing.id });
+
+export async function search(query) {
+  const { page, limit, skip } = paging(query);
+  const text = query.search?.trim();
+  const match = text && new RegExp(escapeRegex(text), 'i');
+  const filter = match
+    ? { $or: [{ fullName: match }, { nationalId: match }, { phone: match }, { patientCode: match }] }
+    : {};
+
+  const [found, total] = await Promise.all([
+    Patient.find(filter).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit),
+    Patient.countDocuments(filter),
+  ]);
+  return { items: await toPatientSummaries(found), meta: { page, limit, total } };
+}
+
+// A phone number may already be in use (a mother and her child), so it is never checked.
+export async function register(fields) {
+  rejectFutureBirth(fields.dateOfBirth);
+  const existing = await Patient.findOne({ nationalId: fields.nationalId });
+  if (existing) throw alreadyRegistered(existing);
+
+  try {
+    return await toPatient(await Patient.create({ ...fields, patientCode: await nextPatientCode() }));
+  } catch (err) {
+    // Two desks registering the same person at the same moment.
+    if (err.code === 11000 && err.keyPattern?.nationalId) {
+      throw alreadyRegistered(await Patient.findOne({ nationalId: fields.nationalId }));
+    }
+    throw err;
+  }
+}
+
+export async function getFile(id, role) {
+  const patient = await findPatient(id);
+  return role === 'radiographer' ? toPatientLimited(patient) : toPatient(patient);
+}
+
+export async function update(id, changes, nationalId) {
+  const patient = await findPatient(id);
+  if (nationalId !== undefined && nationalId !== patient.nationalId) {
+    throw ApiError.validation('nationalId cannot be changed', { nationalId: 'cannot be changed' });
+  }
+  rejectFutureBirth(changes.dateOfBirth);
+  patient.set(changes);
+
+  try {
+    await patient.save();
+  } catch (err) {
+    // Only possible for an active app account: patients log in with their phone.
+    if (err.code === 11000 && err.keyPattern?.phone) {
+      throw ApiError.conflict('Another patient app account already uses this phone number');
+    }
+    throw err;
+  }
+  return toPatient(patient);
+}
+
+export async function visitHistory(id) {
+  const patient = await findPatient(id);
+  return toVisitSummaries(await Visit.find({ patient: patient._id }).sort({ arrivalTime: -1 }));
+}

@@ -4,8 +4,15 @@ import { env } from './config/env.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { contract } from './middleware/openapi.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
+import { dashboardRoutes } from './modules/dashboards/dashboards.routes.js';
 import { healthRoutes } from './modules/health/health.routes.js';
+import { imagingRequestRoutes } from './modules/imaging/imaging.routes.js';
+import { meRoutes } from './modules/me/me.routes.js';
+import { notificationRoutes } from './modules/notifications/notifications.routes.js';
 import { patientAuthRoutes } from './modules/patientAuth/patientAuth.routes.js';
+import { patientRoutes } from './modules/patients/patients.routes.js';
+import { queueRoutes } from './modules/queue/queue.routes.js';
+import { visitRoutes } from './modules/visits/visits.routes.js';
 
 export function createApp() {
   const app = express();
@@ -19,6 +26,13 @@ export function createApp() {
   app.use(contract);
   app.use('/api/auth', authRoutes);
   app.use('/api/patient/auth', patientAuthRoutes);
+  app.use('/api/me', meRoutes);
+  app.use('/api/notifications', notificationRoutes);
+  app.use('/api/patients', patientRoutes);
+  app.use('/api/visits', visitRoutes);
+  app.use('/api/queue', queueRoutes);
+  app.use('/api/imaging-requests', imagingRequestRoutes);
+  app.use('/api/dashboard', dashboardRoutes);
 
   app.use(notFound);
   app.use(errorHandler);
