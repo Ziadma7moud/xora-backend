@@ -1,0 +1,76 @@
+// Creates one test user per role. Safe to run again: it never deletes anything, and it
+// sets the test users back to the values below.
+import { connectDb, disconnectDb } from '../config/db.js';
+import { env } from '../config/env.js';
+import { DEFAULT_ROLES } from '../constants/roles.js';
+import { Department, Patient, Role, Settings, User } from '../models/index.js';
+import { hashPassword } from '../utils/password.js';
+import { nextPatientCode } from '../utils/sequence.js';
+
+const DEPARTMENTS = ['Emergency', 'Radiology', 'Reception', 'Administration'];
+
+const STAFF = [
+  { role: 'admin', name: 'Sara Hassan', email: 'sara.hassan@xora-hospital.eg', phone: '01012345671', department: 'Administration' },
+  { role: 'receptionist', name: 'Mona Fathy', email: 'mona.fathy@xora-hospital.eg', phone: '01012345672', department: 'Reception' },
+  { role: 'doctor', name: 'Dr. Karim Adel', email: 'karim.adel@xora-hospital.eg', phone: '01012345673', department: 'Emergency' },
+  { role: 'radiographer', name: 'Omar Nabil', email: 'omar.nabil@xora-hospital.eg', phone: '01012345674', department: 'Radiology' },
+];
+
+const PATIENT = {
+  nationalId: '29708211234567',
+  fullName: 'Mona Adel',
+  dateOfBirth: '1997-08-21',
+  gender: 'female',
+  phone: '01012345678',
+  emergencyContact: { name: 'Hany Adel', phone: '01012345679' },
+  allergies: 'No known allergies',
+  medicalConditions: 'None reported',
+  appActivated: true,
+};
+
+async function seed() {
+  for (const role of DEFAULT_ROLES) {
+    await Role.updateOne({ key: role.key }, { $setOnInsert: role }, { upsert: true });
+  }
+  await Settings.updateOne({ key: 'global' }, {}, { upsert: true, setDefaultsOnInsert: true });
+
+  const departmentIds = {};
+  for (const name of DEPARTMENTS) {
+    const department = await Department.findOneAndUpdate({ name }, {}, { upsert: true, returnDocument: 'after' });
+    departmentIds[name] = department._id;
+  }
+
+  const passwordHash = await hashPassword(env.seedPassword);
+
+  for (const { department, ...person } of STAFF) {
+    const user = (await User.findOne({ email: person.email })) ?? new User();
+    user.set({ ...person, department: departmentIds[department], status: 'active', passwordHash });
+    await user.save();
+  }
+
+  const patient =
+    (await Patient.findOne({ nationalId: PATIENT.nationalId })) ??
+    new Patient({ nationalId: PATIENT.nationalId, patientCode: await nextPatientCode() });
+  patient.set({ ...PATIENT, passwordHash });
+  await patient.save();
+
+  console.table([
+    ...STAFF.map(({ role, email }) => ({ role, login: email, password: env.seedPassword })),
+    { role: 'patient', login: PATIENT.phone, password: env.seedPassword },
+  ]);
+}
+
+if (env.isProduction) {
+  console.error('The seed creates accounts with a known password, so it does not run in production.');
+  process.exit(1);
+}
+
+try {
+  await connectDb();
+  await seed();
+} catch (err) {
+  console.error('Seed failed:', err);
+  process.exitCode = 1;
+} finally {
+  await disconnectDb();
+}

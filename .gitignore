@@ -1,0 +1,9 @@
+node_modules/
+.env
+uploads/
+logs/
+*.log
+.tmp/
+graphify-out/
+.DS_Store
+Thumbs.db

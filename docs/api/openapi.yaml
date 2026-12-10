@@ -1,0 +1,2441 @@
+openapi: 3.0.3
+info:
+  title: Xora API
+  version: 1.0.0
+  description: |
+    Contract between the Xora web dashboard (React), the patient app (Flutter) and the
+    Node.js + Express back-end. Every team builds against this file. Change it only after
+    the team agrees, and announce the change on Discord before coding it.
+
+    Patient flow: reception registers the patient and opens a visit -> the doctor does a
+    first exam and orders an X-ray -> radiology verifies the patient and uploads the views ->
+    the AI sets the priority -> the patient waits in the doctor queue -> the doctor reviews,
+    writes diagnosis, report and prescription, and completes the case.
+
+    Conventions
+    - Auth: `Authorization: Bearer <JWT>` on every call except the public ones.
+    - Every success: `{ "success": true, "data": ..., "meta"?: {...} }`.
+    - Every error: `{ "success": false, "error": { "code", "message", "fields"? } }`.
+    - Dates: ISO 8601 in UTC. Ids: MongoDB ObjectId strings. Field names: camelCase.
+    - Lists accept `page` (from 1) and `limit` (default 20, max 100).
+    - `x-roles` on each operation lists the roles allowed; any other role gets 403.
+servers:
+  - url: http://localhost:5000/api
+    description: Local back-end
+  - url: http://localhost:4010
+    description: Prism mock server (see README)
+
+tags:
+  - name: Auth
+  - name: Me
+  - name: Notifications
+  - name: Admin
+  - name: Patients
+  - name: Visits
+  - name: Queue
+  - name: Imaging
+  - name: Clinical
+  - name: Dashboards
+  - name: Patient app
+
+security:
+  - bearerAuth: []
+
+paths:
+  # ------------------------- AUTH (staff) -------------------------
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Staff login
+      security: []
+      x-roles: [public]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Logged in
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/LoginResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Staff logout
+      x-roles: [admin, receptionist, radiographer, doctor]
+      responses:
+        '204': { description: Logged out }
+  /auth/forgot-password:
+    post:
+      tags: [Auth]
+      summary: Send a reset link (always 200, never reveals if the email exists)
+      security: []
+      x-roles: [public]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email, example: mona.fathy@xora-hospital.eg }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+  /auth/reset-password:
+    post:
+      tags: [Auth]
+      summary: Set a new password from the emailed link
+      security: []
+      x-roles: [public]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resetToken, newPassword]
+              properties:
+                resetToken: { type: string }
+                newPassword: { $ref: '#/components/schemas/Password' }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+  /auth/accept-invite:
+    post:
+      tags: [Auth]
+      summary: New staff member sets a password from the invite email
+      security: []
+      x-roles: [public]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [inviteToken, password]
+              properties:
+                inviteToken: { type: string }
+                password: { $ref: '#/components/schemas/Password' }
+      responses:
+        '200':
+          description: Account active and logged in
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/LoginResponse' }
+
+  # ------------------------- ME -------------------------
+  /me:
+    get:
+      tags: [Me]
+      summary: Logged-in staff member with role and permissions
+      x-roles: [admin, receptionist, radiographer, doctor]
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    patch:
+      tags: [Me]
+      summary: Edit own profile
+      x-roles: [admin, receptionist, radiographer, doctor]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                phone: { $ref: '#/components/schemas/EgyptPhone' }
+      responses:
+        '200':
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+  /me/password:
+    patch:
+      tags: [Me]
+      summary: Change own password
+      x-roles: [admin, receptionist, radiographer, doctor]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChangePasswordRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+
+  # ------------------------- NOTIFICATIONS (staff) -------------------------
+  /notifications:
+    get:
+      tags: [Notifications]
+      summary: Own notifications, newest first
+      x-roles: [admin, receptionist, radiographer, doctor]
+      parameters:
+        - { name: unread, in: query, schema: { type: boolean } }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Notifications
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ListSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Notification' }
+  /notifications/{id}/read:
+    patch:
+      tags: [Notifications]
+      summary: Mark one as read
+      x-roles: [admin, receptionist, radiographer, doctor]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /notifications/read-all:
+    patch:
+      tags: [Notifications]
+      summary: Mark all as read
+      x-roles: [admin, receptionist, radiographer, doctor]
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+
+  # ------------------------- ADMIN -------------------------
+  /users:
+    get:
+      tags: [Admin]
+      summary: Staff list (User Management)
+      x-roles: [admin]
+      parameters:
+        - { name: search, in: query, schema: { type: string } }
+        - { name: role, in: query, schema: { $ref: '#/components/schemas/StaffRole' } }
+        - { name: departmentId, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/UserStatus' } }
+        - { name: sort, in: query, schema: { type: string, enum: [name, -name, lastActiveAt, -lastActiveAt], default: name } }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Staff
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ListSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/User' }
+    post:
+      tags: [Admin]
+      summary: Add staff member (sends an email invite)
+      x-roles: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserInput' }
+      responses:
+        '201':
+          description: Created with status invited
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /users/{id}:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    get:
+      tags: [Admin]
+      summary: Staff details
+      x-roles: [admin]
+      responses:
+        '200':
+          description: Staff member
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/User' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Admin]
+      summary: Edit staff member
+      x-roles: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserUpdate' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+  /users/{id}/status:
+    patch:
+      tags: [Admin]
+      summary: Activate or deactivate an account
+      x-roles: [admin]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [active, inactive] }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/User' }
+  /roles:
+    get:
+      tags: [Admin]
+      summary: The 4 staff roles with staff count and permissions
+      x-roles: [admin]
+      responses:
+        '200':
+          description: Roles
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/RoleInfo' }
+  /roles/{key}:
+    patch:
+      tags: [Admin]
+      summary: Change a role's permissions (locked ones are refused with 409)
+      x-roles: [admin]
+      parameters:
+        - { name: key, in: path, required: true, schema: { $ref: '#/components/schemas/StaffRole' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [permissions]
+              properties:
+                permissions:
+                  type: array
+                  items: { $ref: '#/components/schemas/Permission' }
+      responses:
+        '200':
+          description: Updated role
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/RoleInfo' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /departments:
+    get:
+      tags: [Admin]
+      summary: Departments for dropdowns
+      x-roles: [admin]
+      responses:
+        '200':
+          description: Departments
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Department' }
+  /departments/overview:
+    get:
+      tags: [Admin]
+      summary: Today's staffing and load per department
+      x-roles: [admin]
+      responses:
+        '200':
+          description: Overview
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          updatedAt: { type: string, format: date-time }
+                          departments:
+                            type: array
+                            items: { $ref: '#/components/schemas/DepartmentOverview' }
+  /activity-logs:
+    get:
+      tags: [Admin]
+      summary: Read-only audit log, newest first
+      x-roles: [admin]
+      parameters:
+        - { name: userId, in: query, schema: { type: string } }
+        - { name: module, in: query, schema: { type: string, example: patients } }
+        - { name: result, in: query, schema: { type: string, enum: [success, failed] } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Events
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ListSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/ActivityLog' }
+  /stats:
+    get:
+      tags: [Admin]
+      summary: Reports & Statistics
+      x-roles: [admin]
+      parameters:
+        - { name: weeks, in: query, schema: { type: integer, default: 4, minimum: 1, maximum: 12 } }
+      responses:
+        '200':
+          description: Stats
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Stats' }
+  /settings:
+    get:
+      tags: [Admin]
+      summary: System settings
+      x-roles: [admin]
+      responses:
+        '200':
+          description: Settings
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Settings' }
+    patch:
+      tags: [Admin]
+      summary: Update settings (waitMinutes and fairnessQuota are read-only)
+      x-roles: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ai: { $ref: '#/components/schemas/AiSettings' }
+                security: { $ref: '#/components/schemas/SecuritySettings' }
+                notifications: { $ref: '#/components/schemas/NotificationSettings' }
+      responses:
+        '200':
+          description: Updated settings
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Settings' }
+
+  # ------------------------- PATIENTS -------------------------
+  /patients:
+    get:
+      tags: [Patients]
+      summary: Search patients (name, national ID, phone, PT code)
+      x-roles: [receptionist, doctor]
+      parameters:
+        - { name: search, in: query, schema: { type: string } }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Patients
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ListSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/PatientSummary' }
+    post:
+      tags: [Patients]
+      summary: Register a new patient (also creates the inactive app account)
+      x-roles: [receptionist]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PatientInput' }
+      responses:
+        '201':
+          description: Registered
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Patient' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409':
+          description: National ID already registered; `error.existingPatientId` points to it
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /patients/{id}:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    get:
+      tags: [Patients]
+      summary: Patient file (radiographers get the limited fields only)
+      x-roles: [receptionist, doctor, radiographer]
+      responses:
+        '200':
+          description: Patient
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Patient' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Patients]
+      summary: Edit patient (nationalId cannot change)
+      x-roles: [receptionist]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PatientUpdate' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Patient' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+  /patients/{id}/visits:
+    get:
+      tags: [Patients]
+      summary: Visit history, newest first
+      x-roles: [receptionist, doctor]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200':
+          description: Visits
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/VisitSummary' }
+
+  # ------------------------- VISITS -------------------------
+  /visits:
+    get:
+      tags: [Visits]
+      summary: Emergency visits list / Assigned cases (assignedTo=me)
+      x-roles: [receptionist, doctor]
+      parameters:
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/VisitStatus' } }
+        - { name: priority, in: query, schema: { $ref: '#/components/schemas/Priority' } }
+        - { name: assignedTo, in: query, schema: { type: string, example: me } }
+        - { name: date, in: query, schema: { type: string, example: today } }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Visits
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ListSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/VisitSummary' }
+    post:
+      tags: [Visits]
+      summary: Open an ER visit (status registered; waits for the first doctor exam)
+      x-roles: [receptionist]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [patientId, reasonForVisit]
+              properties:
+                patientId: { type: string }
+                reasonForVisit: { type: string, example: Left wrist pain after a fall }
+      responses:
+        '201':
+          description: Visit created; arrivalTime = server time
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Visit' }
+        '409':
+          description: Patient already has an open visit
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /visits/{id}:
+    get:
+      tags: [Visits]
+      summary: Visit details with patient summary and timeline
+      x-roles: [receptionist, radiographer, doctor, admin]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200':
+          description: Visit
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Visit' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /visits/{id}/cancel:
+    post:
+      tags: [Visits]
+      summary: Cancel an open visit
+      x-roles: [receptionist, doctor]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string }
+      responses:
+        '200':
+          description: Cancelled
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Visit' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /visits/{id}/assign:
+    post:
+      tags: [Queue]
+      summary: Doctor takes the case (status called)
+      description: Used for the first exam (status registered) and for the review after the AI (status waiting_doctor). 409 if another doctor already took it.
+      x-roles: [doctor]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200':
+          description: Assigned to the caller
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Visit' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /visits/{id}/start-review:
+    post:
+      tags: [Queue]
+      summary: Assigned doctor starts the review (status in_review)
+      x-roles: [doctor]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200':
+          description: In review
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Visit' }
+
+  # ------------------------- QUEUE -------------------------
+  /queue:
+    get:
+      tags: [Queue]
+      summary: Priority queue, sorted on the server
+      description: |
+        Order: critical, urgent, normal; inside one priority the earliest dueAt first.
+        Fairness: after `settings.fairnessQuota` (3) critical cases in a row are taken, the
+        next slot goes to the longest-waiting patient (fairnessApplied = true).
+        Visits in `registered` have no priority yet and are listed under "awaiting" by arrival time.
+        Clients refresh every 15 seconds and count the timer down from `dueAt` and `serverTime`.
+      x-roles: [receptionist, doctor]
+      parameters:
+        - { name: filter, in: query, schema: { type: string, enum: [all, ready, awaiting, critical, urgent, normal], default: all } }
+      responses:
+        '200':
+          description: Queue
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/QueueResponse' }
+
+  # ------------------------- IMAGING -------------------------
+  /visits/{id}/imaging-requests:
+    post:
+      tags: [Imaging]
+      summary: Doctor orders an X-ray after the first exam (visit -> waiting_xray)
+      x-roles: [doctor]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ImagingRequestInput' }
+      responses:
+        '201':
+          description: Request created with status pending; radiographers notified
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ImagingRequest' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+  /imaging-requests:
+    get:
+      tags: [Imaging]
+      summary: Imaging requests / Imaging history (uploadedBy=me), sorted by waiting time
+      x-roles: [radiographer]
+      parameters:
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/ImagingStatus' } }
+        - { name: uploadedBy, in: query, schema: { type: string, example: me } }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Requests
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ListSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/ImagingRequest' }
+  /imaging-requests/{id}:
+    get:
+      tags: [Imaging]
+      summary: Request details with the limited patient view
+      x-roles: [radiographer, doctor]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200':
+          description: Request
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ImagingRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /imaging-requests/{id}/verify:
+    post:
+      tags: [Imaging]
+      summary: Step 1 of 3 - confirm patient identity
+      x-roles: [radiographer]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [dateOfBirth, visitCode, bodyPart]
+              properties:
+                dateOfBirth: { type: string, format: date, example: '1991-08-21' }
+                visitCode: { type: string, example: ER-2026-00418 }
+                bodyPart: { type: string, example: Distal radius / wrist }
+      responses:
+        '200':
+          description: Verified
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ImagingRequest' }
+        '409':
+          description: Mismatch - the screen shows "Report mismatch"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /imaging-requests/{id}/images:
+    post:
+      tags: [Imaging]
+      summary: Step 2 of 3 - upload one view (JPG/PNG, max 20 MB)
+      description: When the last required view is uploaded, the request becomes `uploaded`, the visit `ai_processing`, and the API calls the AI service on its own.
+      x-roles: [radiographer]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [image, view]
+              properties:
+                image: { type: string, format: binary }
+                view: { $ref: '#/components/schemas/View' }
+      responses:
+        '201':
+          description: Image saved
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/XrayImage' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+  /imaging-requests/{id}/analysis:
+    get:
+      tags: [Imaging]
+      summary: Step 3 of 3 - AI analysis status and result
+      x-roles: [radiographer, doctor]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200':
+          description: Analysis
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Analysis' }
+  /imaging-requests/{id}/analysis/retry:
+    post:
+      tags: [Imaging]
+      summary: Retry a failed analysis
+      x-roles: [radiographer, admin]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200':
+          description: Back to processing
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Analysis' }
+  /images/{id}:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    patch:
+      tags: [Imaging]
+      summary: Doctor marks a view as reviewed
+      x-roles: [doctor]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reviewedByDoctor]
+              properties:
+                reviewedByDoctor: { type: boolean }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/XrayImage' }
+    delete:
+      tags: [Imaging]
+      summary: Remove a wrong upload (only before the analysis starts)
+      x-roles: [radiographer]
+      responses:
+        '204': { description: Deleted }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /visits/{id}/images:
+    get:
+      tags: [Imaging]
+      summary: All images of a visit
+      x-roles: [doctor]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200':
+          description: Images
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/XrayImage' }
+  /visits/{id}/analysis:
+    get:
+      tags: [Imaging]
+      summary: Latest AI analysis of a visit
+      x-roles: [doctor]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200':
+          description: Analysis
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Analysis' }
+
+  # ------------------------- CLINICAL -------------------------
+  /visits/{id}/case:
+    get:
+      tags: [Clinical]
+      summary: Everything the doctor's case tabs need, in one call
+      x-roles: [doctor]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200':
+          description: Case bundle
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/CaseBundle' }
+  /visits/{id}/diagnosis:
+    put:
+      tags: [Clinical]
+      summary: Save diagnosis (isDraft true = Save draft)
+      x-roles: [doctor]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DiagnosisInput' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Diagnosis' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+  /diagnoses/codes:
+    get:
+      tags: [Clinical]
+      summary: ICD-10 codes for the diagnosis dropdown
+      x-roles: [doctor]
+      parameters:
+        - { name: search, in: query, schema: { type: string, example: radius } }
+      responses:
+        '200':
+          description: Codes
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/DiagnosisCode' }
+  /visits/{id}/report:
+    put:
+      tags: [Clinical]
+      summary: Save medical report (AI text is never copied in)
+      x-roles: [doctor]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReportInput' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Report' }
+  /visits/{id}/prescription:
+    put:
+      tags: [Clinical]
+      summary: Save prescription
+      x-roles: [doctor]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PrescriptionInput' }
+      responses:
+        '200':
+          description: Saved; allergyWarning is set when the patient has allergies on file
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Prescription' }
+  /medications:
+    get:
+      tags: [Clinical]
+      summary: Medication names for the prescription dropdown
+      x-roles: [doctor]
+      parameters:
+        - { name: search, in: query, schema: { type: string, example: ibu } }
+      responses:
+        '200':
+          description: Medications
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { type: string, example: Ibuprofen 400 mg tablet }
+  /visits/{id}/complete:
+    post:
+      tags: [Clinical]
+      summary: Complete the case (needs diagnosis, report, disposition)
+      description: Builds the report and prescription PDFs and notifies the patient app. 400 lists what is missing in `error.fields`. The X-ray is optional - a case with no imaging request can be completed after the first exam.
+      x-roles: [doctor]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200':
+          description: Completed
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Visit' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+
+  # ------------------------- DASHBOARDS -------------------------
+  /dashboard/reception:
+    get:
+      tags: [Dashboards]
+      summary: Receptionist dashboard
+      x-roles: [receptionist]
+      responses:
+        '200':
+          description: Dashboard
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          recentRegistrations:
+                            type: array
+                            items: { $ref: '#/components/schemas/PatientSummary' }
+                          queueCounts: { $ref: '#/components/schemas/QueueCounts' }
+  /dashboard/radiology:
+    get:
+      tags: [Dashboards]
+      summary: Radiology technician dashboard
+      x-roles: [radiographer]
+      responses:
+        '200':
+          description: Dashboard
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          pendingRequests:
+                            type: array
+                            items: { $ref: '#/components/schemas/ImagingRequest' }
+                          recentUploads:
+                            type: array
+                            items: { $ref: '#/components/schemas/ImagingRequest' }
+                          alerts:
+                            type: array
+                            items: { $ref: '#/components/schemas/Notification' }
+  /dashboard/doctor:
+    get:
+      tags: [Dashboards]
+      summary: Doctor dashboard
+      x-roles: [doctor]
+      responses:
+        '200':
+          description: Dashboard
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          queueTop:
+                            type: array
+                            items: { $ref: '#/components/schemas/QueueItem' }
+                          readyForReview: { type: integer, example: 4 }
+                          pendingReviews:
+                            type: array
+                            items: { $ref: '#/components/schemas/ImagingRequest' }
+  /dashboard/admin:
+    get:
+      tags: [Dashboards]
+      summary: Admin dashboard
+      x-roles: [admin]
+      responses:
+        '200':
+          description: Dashboard
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          alerts:
+                            type: array
+                            items: { $ref: '#/components/schemas/Notification' }
+                          staffByRole:
+                            type: object
+                            properties:
+                              doctor: { type: integer, example: 24 }
+                              receptionist: { type: integer, example: 12 }
+                              radiographer: { type: integer, example: 8 }
+                              admin: { type: integer, example: 4 }
+                          recentActivity:
+                            type: array
+                            items: { $ref: '#/components/schemas/ActivityLog' }
+
+  # ------------------------- PATIENT APP (Flutter) -------------------------
+  /patient/auth/activate/start:
+    post:
+      tags: [Patient app]
+      summary: Start activation - sends a 6-digit OTP (resend after 60 s)
+      security: []
+      x-roles: [public]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone]
+              properties:
+                phone: { $ref: '#/components/schemas/EgyptPhone' }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /patient/auth/activate/verify:
+    post:
+      tags: [Patient app]
+      summary: Check the OTP (valid 5 minutes)
+      security: []
+      x-roles: [public]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OtpRequest' }
+      responses:
+        '200':
+          description: OTP accepted
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          activationToken: { type: string }
+        '400': { $ref: '#/components/responses/ValidationError' }
+  /patient/auth/activate/complete:
+    post:
+      tags: [Patient app]
+      summary: Set password and log in
+      security: []
+      x-roles: [public]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [activationToken, password]
+              properties:
+                activationToken: { type: string }
+                password: { $ref: '#/components/schemas/Password' }
+      responses:
+        '200':
+          description: Logged in
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PatientLoginResponse' }
+  /patient/auth/login:
+    post:
+      tags: [Patient app]
+      summary: Patient login with phone and password
+      security: []
+      x-roles: [public]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, password]
+              properties:
+                phone: { $ref: '#/components/schemas/EgyptPhone' }
+                password: { type: string }
+      responses:
+        '200':
+          description: Logged in
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PatientLoginResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /patient/auth/forgot-password:
+    post:
+      tags: [Patient app]
+      summary: Send a reset OTP
+      security: []
+      x-roles: [public]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone]
+              properties:
+                phone: { $ref: '#/components/schemas/EgyptPhone' }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+  /patient/auth/reset-password:
+    post:
+      tags: [Patient app]
+      summary: Reset with OTP
+      security: []
+      x-roles: [public]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, otp, newPassword]
+              properties:
+                phone: { $ref: '#/components/schemas/EgyptPhone' }
+                otp: { type: string, pattern: '^[0-9]{6}$', example: '123456' }
+                newPassword: { $ref: '#/components/schemas/Password' }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+  /patient/home:
+    get:
+      tags: [Patient app]
+      summary: Home - active visit (or null) and latest updates
+      x-roles: [patient]
+      responses:
+        '200':
+          description: Home
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          activeVisit:
+                            nullable: true
+                            allOf:
+                              - $ref: '#/components/schemas/PatientVisitTracking'
+                          latestUpdates:
+                            type: array
+                            items: { $ref: '#/components/schemas/Notification' }
+  /patient/visits/active:
+    get:
+      tags: [Patient app]
+      summary: Visit tracking
+      x-roles: [patient]
+      responses:
+        '200':
+          description: Tracking (data is null when there is no active visit)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        nullable: true
+                        allOf:
+                          - $ref: '#/components/schemas/PatientVisitTracking'
+  /patient/visits:
+    get:
+      tags: [Patient app]
+      summary: Visit history
+      x-roles: [patient]
+      responses:
+        '200':
+          description: Visits
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/VisitSummary' }
+  /patient/visits/{id}:
+    get:
+      tags: [Patient app]
+      summary: Visit summary and timeline
+      x-roles: [patient]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200':
+          description: Visit
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PatientVisitTracking' }
+  /patient/records:
+    get:
+      tags: [Patient app]
+      summary: Counts for the Medical Records main screen
+      x-roles: [patient]
+      responses:
+        '200':
+          description: Counts
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          xrays: { type: integer, example: 2 }
+                          reports: { type: integer, example: 1 }
+                          prescriptions: { type: integer, example: 1 }
+                          visits: { type: integer, example: 3 }
+  /patient/xrays:
+    get:
+      tags: [Patient app]
+      summary: Own X-ray images
+      x-roles: [patient]
+      responses:
+        '200':
+          description: Images
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/XrayImage' }
+  /patient/xrays/{id}/file:
+    get:
+      tags: [Patient app]
+      summary: Image file
+      x-roles: [patient]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200':
+          description: Image
+          content:
+            image/jpeg:
+              schema: { type: string, format: binary }
+  /patient/reports:
+    get:
+      tags: [Patient app]
+      summary: Own medical reports (completed visits only)
+      x-roles: [patient]
+      responses:
+        '200':
+          description: Reports
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Report' }
+  /patient/reports/{id}:
+    get:
+      tags: [Patient app]
+      summary: Report details
+      x-roles: [patient]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200':
+          description: Report
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Report' }
+  /patient/reports/{id}/pdf:
+    get:
+      tags: [Patient app]
+      summary: Report PDF
+      x-roles: [patient]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200':
+          description: PDF
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+  /patient/prescriptions:
+    get:
+      tags: [Patient app]
+      summary: Own prescriptions
+      x-roles: [patient]
+      responses:
+        '200':
+          description: Prescriptions
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Prescription' }
+  /patient/prescriptions/{id}:
+    get:
+      tags: [Patient app]
+      summary: Prescription details
+      x-roles: [patient]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200':
+          description: Prescription
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Prescription' }
+  /patient/prescriptions/{id}/pdf:
+    get:
+      tags: [Patient app]
+      summary: Prescription PDF
+      x-roles: [patient]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200':
+          description: PDF
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+  /patient/notifications:
+    get:
+      tags: [Patient app]
+      summary: Own notifications
+      x-roles: [patient]
+      responses:
+        '200':
+          description: Notifications
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Notification' }
+  /patient/notifications/{id}/read:
+    patch:
+      tags: [Patient app]
+      summary: Mark as read
+      x-roles: [patient]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+  /patient/me:
+    get:
+      tags: [Patient app]
+      summary: Own profile
+      x-roles: [patient]
+      responses:
+        '200':
+          description: Profile
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Patient' }
+    patch:
+      tags: [Patient app]
+      summary: Edit own profile (open question - which fields; name, DOB and national ID stay read-only)
+      x-roles: [patient]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                emergencyContact: { $ref: '#/components/schemas/EmergencyContact' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Patient' }
+  /patient/me/password:
+    patch:
+      tags: [Patient app]
+      summary: Change password
+      x-roles: [patient]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChangePasswordRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+  /patient/me/notification-settings:
+    get:
+      tags: [Patient app]
+      summary: Which updates the patient receives
+      x-roles: [patient]
+      responses:
+        '200':
+          description: Settings
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PatientNotificationSettings' }
+    patch:
+      tags: [Patient app]
+      summary: Change notification settings (safety messages always on)
+      x-roles: [patient]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PatientNotificationSettings' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PatientNotificationSettings' }
+  /patient/support:
+    post:
+      tags: [Patient app]
+      summary: Contact support
+      x-roles: [patient]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [subject, message]
+              properties:
+                subject: { type: string }
+                message: { type: string }
+      responses:
+        '201': { description: Sent }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, example: 6660a2c1f1e2a3b4c5d6e7f8 }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+
+  responses:
+    Ok:
+      description: Done
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Success' }
+    ValidationError:
+      description: VALIDATION_ERROR - a field is missing or wrong
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+          example:
+            success: false
+            error:
+              code: VALIDATION_ERROR
+              message: National ID is required
+              fields: { nationalId: required }
+    Unauthorized:
+      description: UNAUTHORIZED - no token, token expired, or wrong login
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+          example:
+            success: false
+            error: { code: UNAUTHORIZED, message: Invalid email or password }
+    NotFound:
+      description: NOT_FOUND
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+          example:
+            success: false
+            error: { code: NOT_FOUND, message: Patient not found }
+    Conflict:
+      description: CONFLICT - duplicate or wrong state
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+          example:
+            success: false
+            error: { code: CONFLICT, message: Patient already has an open visit }
+
+  schemas:
+    # -- envelopes --
+    Success:
+      type: object
+      required: [success]
+      properties:
+        success: { type: boolean, example: true }
+    ListSuccess:
+      allOf:
+        - $ref: '#/components/schemas/Success'
+        - type: object
+          properties:
+            meta: { $ref: '#/components/schemas/Meta' }
+    Meta:
+      type: object
+      properties:
+        page: { type: integer, example: 1 }
+        limit: { type: integer, example: 20 }
+        total: { type: integer, example: 134 }
+    ErrorResponse:
+      type: object
+      required: [success, error]
+      properties:
+        success: { type: boolean, example: false }
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum: [VALIDATION_ERROR, UNAUTHORIZED, FORBIDDEN, NOT_FOUND, CONFLICT, AI_FAILED, SERVER_ERROR]
+            message: { type: string }
+            fields:
+              type: object
+              additionalProperties: { type: string }
+            existingPatientId: { type: string }
+
+    # -- shared values --
+    StaffRole: { type: string, enum: [admin, receptionist, radiographer, doctor] }
+    UserStatus: { type: string, enum: [invited, active, inactive] }
+    Permission:
+      type: string
+      enum: [patients.write, patients.view, imaging.view, imaging.upload, analysis.view, clinical.view, clinical.write, staff.manage, roles.manage, activity.view, settings.manage]
+    Gender: { type: string, enum: [male, female] }
+    Priority: { type: string, enum: [critical, urgent, normal], description: 'red, yellow, green; null while awaiting the AI' }
+    VisitStatus:
+      type: string
+      enum: [registered, waiting_xray, ai_processing, waiting_doctor, called, in_review, completed, cancelled]
+    ImagingStatus: { type: string, enum: [pending, verified, uploaded, analyzed, failed] }
+    AnalysisStatus: { type: string, enum: [pending, processing, completed, failed] }
+    View: { type: string, enum: [AP, Lateral, PA, Oblique] }
+    Side: { type: string, enum: [left, right, bilateral, none] }
+    Severity: { type: string, enum: [mild, moderate, severe] }
+    Disposition: { type: string, enum: [discharge, discharge_follow_up, admit, refer, surgery] }
+    AiComparison: { type: string, enum: [agree, disagree, unclear] }
+    Route: { type: string, enum: [oral, topical, iv, im] }
+    EgyptPhone: { type: string, pattern: '^01[0-9]{9}$', example: '01012345678' }
+    Password: { type: string, minLength: 8, example: 'Str0ngPass!' }
+
+    # -- auth --
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, example: mona.fathy@xora-hospital.eg }
+        password: { type: string, example: 'Str0ngPass!' }
+    LoginResponse:
+      type: object
+      properties:
+        token: { type: string, example: eyJhbGciOiJIUzI1NiJ9... }
+        user: { $ref: '#/components/schemas/User' }
+    ChangePasswordRequest:
+      type: object
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword: { type: string }
+        newPassword: { $ref: '#/components/schemas/Password' }
+    OtpRequest:
+      type: object
+      required: [phone, otp]
+      properties:
+        phone: { $ref: '#/components/schemas/EgyptPhone' }
+        otp: { type: string, pattern: '^[0-9]{6}$', example: '123456' }
+    PatientLoginResponse:
+      type: object
+      properties:
+        token: { type: string }
+        patient: { $ref: '#/components/schemas/Patient' }
+
+    # -- staff --
+    User:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string, example: Mona Fathy }
+        email: { type: string, format: email, example: mona.fathy@xora-hospital.eg }
+        phone: { $ref: '#/components/schemas/EgyptPhone' }
+        role: { $ref: '#/components/schemas/StaffRole' }
+        department: { $ref: '#/components/schemas/Department' }
+        status: { $ref: '#/components/schemas/UserStatus' }
+        permissions:
+          type: array
+          items: { $ref: '#/components/schemas/Permission' }
+        lastActiveAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+    UserInput:
+      type: object
+      required: [name, email, role, departmentId]
+      properties:
+        name: { type: string }
+        email: { type: string, format: email }
+        phone: { $ref: '#/components/schemas/EgyptPhone' }
+        role: { $ref: '#/components/schemas/StaffRole' }
+        departmentId: { type: string }
+    UserUpdate:
+      type: object
+      properties:
+        name: { type: string }
+        phone: { $ref: '#/components/schemas/EgyptPhone' }
+        role: { $ref: '#/components/schemas/StaffRole' }
+        departmentId: { type: string }
+    RoleInfo:
+      type: object
+      properties:
+        key: { $ref: '#/components/schemas/StaffRole' }
+        name: { type: string, example: Radiology Technician }
+        description: { type: string }
+        staffCount: { type: integer, example: 8 }
+        permissions:
+          type: array
+          items: { $ref: '#/components/schemas/Permission' }
+        lockedPermissions:
+          type: array
+          items: { $ref: '#/components/schemas/Permission' }
+    Department:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string, example: Emergency }
+    DepartmentOverview:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string, example: Emergency }
+        load: { type: string, enum: [normal, high] }
+        staffOnShift: { type: integer, example: 9 }
+        staffTotal: { type: integer, example: 24 }
+        metrics:
+          type: array
+          description: 'Up to 3 figures shown on the card, e.g. Active cases 18, Avg. wait 14 min'
+          items:
+            type: object
+            properties:
+              label: { type: string, example: Avg. wait }
+              value: { type: string, example: 14 min }
+        note: { type: string, example: 1 overdue patient }
+    ActivityLog:
+      type: object
+      properties:
+        id: { type: string }
+        at: { type: string, format: date-time }
+        user: { type: object, properties: { id: { type: string }, name: { type: string } } }
+        action: { type: string, example: Registered patient PT-004191 }
+        module: { type: string, example: patients }
+        result: { type: string, enum: [success, failed] }
+    Stats:
+      type: object
+      properties:
+        visitsPerWeek:
+          type: array
+          items:
+            type: object
+            properties:
+              weekStart: { type: string, format: date }
+              critical: { type: integer }
+              urgent: { type: integer }
+              normal: { type: integer }
+        averageWaitMinutes:
+          type: object
+          properties:
+            critical: { type: number, example: 3 }
+            urgent: { type: number, example: 12 }
+            normal: { type: number, example: 34 }
+    Settings:
+      type: object
+      properties:
+        waitMinutes:
+          type: object
+          readOnly: true
+          properties:
+            critical: { type: integer, example: 0 }
+            urgent: { type: integer, example: 15 }
+            normal: { type: integer, example: 30 }
+        fairnessQuota: { type: integer, example: 3, readOnly: true }
+        priorityThresholds:
+          type: object
+          readOnly: true
+          description: AI suspicion % at or above which a visit becomes critical / urgent (proposed, to confirm after testing the model)
+          properties:
+            critical: { type: integer, example: 70 }
+            urgent: { type: integer, example: 40 }
+        ai: { $ref: '#/components/schemas/AiSettings' }
+        security: { $ref: '#/components/schemas/SecuritySettings' }
+        notifications: { $ref: '#/components/schemas/NotificationSettings' }
+    AiSettings:
+      type: object
+      properties:
+        autoStart: { type: boolean, example: true }
+        retries: { type: integer, example: 1 }
+        escalateToAdmins: { type: boolean, example: true }
+    SecuritySettings:
+      type: object
+      properties:
+        adminTwoStep: { type: boolean, example: true }
+    NotificationSettings:
+      type: object
+      properties:
+        lockedAccountEmail: { type: boolean, example: true }
+        dailySummary: { type: boolean, example: true }
+        dailySummaryAt: { type: string, example: '07:00' }
+    Notification:
+      type: object
+      properties:
+        id: { type: string }
+        type:
+          type: string
+          enum: [xray_requested, analysis_completed, analysis_failed, visit_overdue, visit_stage_changed, documents_ready, account_locked, system]
+        title: { type: string, example: AI analysis completed }
+        body: { type: string, example: Wrist X-ray for Mona Said is ready for review }
+        link: { type: string, example: /cases/6660a2c1f1e2a3b4c5d6e7f8 }
+        read: { type: boolean }
+        createdAt: { type: string, format: date-time }
+
+    # -- patients --
+    EmergencyContact:
+      type: object
+      required: [name, phone]
+      properties:
+        name: { type: string, example: Hany Adel }
+        phone: { $ref: '#/components/schemas/EgyptPhone' }
+    PatientInput:
+      type: object
+      required: [nationalId, fullName, dateOfBirth, gender, phone, emergencyContact]
+      properties:
+        nationalId: { type: string, pattern: '^[0-9]{14}$', example: '29708211234567' }
+        fullName: { type: string, example: Mona Adel }
+        dateOfBirth: { type: string, format: date, example: '1997-08-21' }
+        gender: { $ref: '#/components/schemas/Gender' }
+        phone: { $ref: '#/components/schemas/EgyptPhone' }
+        emergencyContact: { $ref: '#/components/schemas/EmergencyContact' }
+        allergies: { type: string, example: No known allergies }
+        medicalConditions: { type: string, example: None reported }
+    PatientUpdate:
+      type: object
+      properties:
+        fullName: { type: string }
+        dateOfBirth: { type: string, format: date }
+        gender: { $ref: '#/components/schemas/Gender' }
+        phone: { $ref: '#/components/schemas/EgyptPhone' }
+        emergencyContact: { $ref: '#/components/schemas/EmergencyContact' }
+        allergies: { type: string }
+        medicalConditions: { type: string }
+    Patient:
+      allOf:
+        - $ref: '#/components/schemas/PatientInput'
+        - type: object
+          properties:
+            id: { type: string }
+            patientCode: { type: string, example: PT-004191 }
+            age: { type: integer, example: 29 }
+            hasOpenVisit: { type: boolean }
+            isIncomplete: { type: boolean }
+            appActivated: { type: boolean }
+            createdAt: { type: string, format: date-time }
+    PatientSummary:
+      type: object
+      properties:
+        id: { type: string }
+        patientCode: { type: string, example: PT-004191 }
+        fullName: { type: string, example: Mona Adel }
+        age: { type: integer, example: 29 }
+        gender: { $ref: '#/components/schemas/Gender' }
+        phone: { $ref: '#/components/schemas/EgyptPhone' }
+        hasOpenVisit: { type: boolean }
+        isIncomplete: { type: boolean }
+        createdAt: { type: string, format: date-time }
+    PatientLimited:
+      type: object
+      description: What radiology may see
+      properties:
+        id: { type: string }
+        patientCode: { type: string, example: PT-004182 }
+        fullName: { type: string, example: Mona Said }
+        dateOfBirth: { type: string, format: date }
+        age: { type: integer }
+        gender: { $ref: '#/components/schemas/Gender' }
+
+    # -- visits & queue --
+    TimelineEvent:
+      type: object
+      properties:
+        event:
+          type: string
+          enum: [registered, visit_created, first_exam, xray_requested, xray_uploaded, ai_completed, ai_failed, assigned, review_started, diagnosis_saved, report_saved, completed, cancelled]
+        label: { type: string, example: X-ray uploaded by radiology }
+        at: { type: string, format: date-time }
+        by: { type: string, example: Omar Nabil }
+    VisitSummary:
+      type: object
+      properties:
+        id: { type: string }
+        visitCode: { type: string, example: ER-2026-00418 }
+        patient: { $ref: '#/components/schemas/PatientSummary' }
+        reasonForVisit: { type: string }
+        arrivalTime: { type: string, format: date-time }
+        status: { $ref: '#/components/schemas/VisitStatus' }
+        priority:
+          type: string
+          nullable: true
+          enum: [critical, urgent, normal]
+          example: null
+          description: null until the AI result arrives.
+        dueAt: { type: string, format: date-time, nullable: true }
+        assignedDoctor:
+          type: object
+          nullable: true
+          properties:
+            id: { type: string }
+            name: { type: string, example: Dr. Karim Adel }
+    Visit:
+      allOf:
+        - $ref: '#/components/schemas/VisitSummary'
+        - type: object
+          properties:
+            prioritySetAt: { type: string, format: date-time, nullable: true }
+            maxWaitMinutes: { type: integer, nullable: true, example: 0 }
+            fairnessApplied: { type: boolean }
+            disposition:
+              type: string
+              nullable: true
+              enum: [discharge, discharge_follow_up, admit, refer, surgery]
+            completedAt: { type: string, format: date-time, nullable: true }
+            cancelReason: { type: string, nullable: true }
+            createdBy: { type: string, example: Mona Fathy }
+            timeline:
+              type: array
+              items: { $ref: '#/components/schemas/TimelineEvent' }
+    QueueItem:
+      type: object
+      properties:
+        visitId: { type: string }
+        visitCode: { type: string, example: ER-2026-00418 }
+        patient:
+          type: object
+          properties:
+            name: { type: string, example: Mona Said }
+            age: { type: integer, example: 35 }
+            gender: { $ref: '#/components/schemas/Gender' }
+        priority:
+          type: string
+          nullable: true
+          enum: [critical, urgent, normal]
+          example: null
+          description: null until the AI result arrives (status waiting_doctor or later).
+        status:
+          allOf:
+            - $ref: '#/components/schemas/VisitStatus'
+          example: registered
+        arrivalTime: { type: string, format: date-time }
+        dueAt: { type: string, format: date-time, nullable: true, example: null }
+        fairnessApplied: { type: boolean, example: false }
+        assignedDoctor: { type: string, nullable: true, example: null }
+        position: { type: integer, example: 2 }
+    QueueCounts:
+      type: object
+      properties:
+        all: { type: integer, example: 6 }
+        ready: { type: integer, example: 4 }
+        awaiting: { type: integer, example: 2 }
+        critical: { type: integer, example: 2 }
+        urgent: { type: integer, example: 1 }
+        normal: { type: integer, example: 1 }
+    QueueResponse:
+      type: object
+      properties:
+        serverTime: { type: string, format: date-time }
+        fairnessBanner: { type: boolean, description: True when the fairness rule chose the next patient }
+        counts: { $ref: '#/components/schemas/QueueCounts' }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/QueueItem' }
+
+    # -- imaging & AI --
+    ImagingRequestInput:
+      type: object
+      required: [exam, bodyPart, side, views]
+      properties:
+        exam: { type: string, example: Wrist X-ray }
+        bodyPart: { type: string, example: Distal radius / wrist }
+        side: { $ref: '#/components/schemas/Side' }
+        views:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/View' }
+          example: [AP, Lateral]
+        clinicalNote: { type: string, example: Fall on outstretched hand. Rule out distal radius fracture. }
+        positioningNote: { type: string, example: Patient is in a wheelchair. }
+    ImagingRequest:
+      allOf:
+        - $ref: '#/components/schemas/ImagingRequestInput'
+        - type: object
+          properties:
+            id: { type: string }
+            visitId: { type: string }
+            visitCode: { type: string, example: ER-2026-00418 }
+            patient: { $ref: '#/components/schemas/PatientLimited' }
+            status: { $ref: '#/components/schemas/ImagingStatus' }
+            requestedBy: { type: string, example: Dr. Karim Adel }
+            requestedAt: { type: string, format: date-time }
+            waitingMinutes: { type: integer, example: 18 }
+            verifiedAt: { type: string, format: date-time, nullable: true }
+            uploadedViews:
+              type: array
+              items: { $ref: '#/components/schemas/View' }
+            analysisStatus: { $ref: '#/components/schemas/AnalysisStatus' }
+    XrayImage:
+      type: object
+      properties:
+        id: { type: string }
+        imagingRequestId: { type: string }
+        view: { $ref: '#/components/schemas/View' }
+        fileUrl: { type: string, example: /uploads/xrays/ER-2026-00418/wrist_left_ap.jpg }
+        fileName: { type: string, example: wrist_left_ap.jpg }
+        sizeBytes: { type: integer, example: 2516582 }
+        uploadedBy: { type: string, example: Omar Nabil }
+        uploadedAt: { type: string, format: date-time }
+        reviewedByDoctor: { type: boolean }
+    Box:
+      type: object
+      description: Fractions of the image width and height (0-1)
+      properties:
+        imageId: { type: string }
+        x: { type: number, example: 0.42 }
+        y: { type: number, example: 0.51 }
+        w: { type: number, example: 0.18 }
+        h: { type: number, example: 0.15 }
+        score: { type: number, example: 0.78 }
+    Analysis:
+      type: object
+      properties:
+        id: { type: string }
+        imagingRequestId: { type: string }
+        status: { $ref: '#/components/schemas/AnalysisStatus' }
+        suspicion: { type: integer, minimum: 0, maximum: 100, nullable: true, example: 78 }
+        region: { type: string, nullable: true, example: distal radius }
+        boxes:
+          type: array
+          items: { $ref: '#/components/schemas/Box' }
+        modelName: { type: string }
+        modelVersion: { type: string }
+        attempts: { type: integer, example: 1 }
+        startedAt: { type: string, format: date-time }
+        completedAt: { type: string, format: date-time, nullable: true }
+        error: { type: string, nullable: true }
+
+    # -- clinical --
+    DiagnosisCode:
+      type: object
+      properties:
+        code: { type: string, example: S52.5 }
+        label: { type: string, example: Distal radius fracture }
+    DiagnosisInput:
+      type: object
+      required: [isDraft]
+      description: When isDraft is false, primaryDiagnosis, clinicalFindings and disposition are required. aiComparison is required only if the visit went through imaging and has an AI result (visits.analysis is not null); a visit completed with no X-ray never requires it.
+      properties:
+        primaryDiagnosis: { $ref: '#/components/schemas/DiagnosisCode' }
+        clinicalFindings: { type: string }
+        severity: { $ref: '#/components/schemas/Severity' }
+        disposition: { $ref: '#/components/schemas/Disposition' }
+        aiComparison:
+          type: string
+          nullable: true
+          enum: [agree, disagree, unclear]
+          description: Required only when the visit has a completed AI analysis; null/omitted when there was no X-ray.
+        isDraft: { type: boolean }
+    Diagnosis:
+      allOf:
+        - $ref: '#/components/schemas/DiagnosisInput'
+        - type: object
+          properties:
+            id: { type: string }
+            visitId: { type: string }
+            doctor: { type: string, example: Dr. Karim Adel }
+            savedAt: { type: string, format: date-time }
+    ReportInput:
+      type: object
+      required: [findingsAndPlan, isDraft]
+      properties:
+        findingsAndPlan: { type: string }
+        patientSummary: { type: string, example: Your X-ray shows a small crack in the wrist bone. }
+        isDraft: { type: boolean }
+    Report:
+      allOf:
+        - $ref: '#/components/schemas/ReportInput'
+        - type: object
+          properties:
+            id: { type: string }
+            visitId: { type: string }
+            visitCode: { type: string }
+            doctor: { type: string }
+            savedAt: { type: string, format: date-time }
+            pdfUrl: { type: string, nullable: true }
+    Medication:
+      type: object
+      required: [name, dose, route, frequency, duration]
+      properties:
+        name: { type: string, example: Ibuprofen 400 mg tablet }
+        dose: { type: string, example: 1 tablet }
+        route: { $ref: '#/components/schemas/Route' }
+        frequency: { type: string, example: Every 8 hours }
+        duration: { type: string, example: 5 days }
+    PrescriptionInput:
+      type: object
+      required: [medications]
+      properties:
+        medications:
+          type: array
+          items: { $ref: '#/components/schemas/Medication' }
+        instructions: { type: string }
+    Prescription:
+      allOf:
+        - $ref: '#/components/schemas/PrescriptionInput'
+        - type: object
+          properties:
+            id: { type: string }
+            visitId: { type: string }
+            visitCode: { type: string }
+            doctor: { type: string }
+            savedAt: { type: string, format: date-time }
+            allergyWarning: { type: string, nullable: true, example: 'Allergy on record: Penicillin (skin rash)' }
+            pdfUrl: { type: string, nullable: true }
+    CaseBundle:
+      type: object
+      properties:
+        visit: { $ref: '#/components/schemas/Visit' }
+        patient: { $ref: '#/components/schemas/Patient' }
+        imagingRequests:
+          type: array
+          items: { $ref: '#/components/schemas/ImagingRequest' }
+        images:
+          type: array
+          items: { $ref: '#/components/schemas/XrayImage' }
+        analysis:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Analysis'
+        diagnosis:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Diagnosis'
+        report:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Report'
+        prescription:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Prescription'
+        nextSteps:
+          type: array
+          items:
+            type: object
+            properties:
+              key: { type: string, enum: [xray_ordered, xray_uploaded, ai_completed, review_xray, diagnosis, report, prescription, complete] }
+              done: { type: boolean }
+              optional: { type: boolean }
+              at: { type: string, format: date-time, nullable: true }
+
+    # -- patient app --
+    PatientVisitTracking:
+      type: object
+      properties:
+        visitId: { type: string }
+        visitCode: { type: string, example: ER-2026-00418 }
+        stage:
+          type: string
+          enum: [waiting_first_exam, waiting_xray, result_pending, waiting_doctor, doctor_reviewing, completed, cancelled]
+        stageText: { type: string, example: Waiting for the doctor }
+        delayed: { type: boolean, description: True when the visit is past dueAt }
+        queuePosition: { type: integer, nullable: true, example: 3 }
+        estimatedWaitMinutes: { type: integer, nullable: true, example: 12 }
+        updatedAt: { type: string, format: date-time }
+        timeline:
+          type: array
+          items: { $ref: '#/components/schemas/TimelineEvent' }
+    PatientNotificationSettings:
+      type: object
+      properties:
+        visitUpdates: { type: boolean, example: true }
+        documentsReady: { type: boolean, example: true }
+        safetyMessages: { type: boolean, example: true, readOnly: true }

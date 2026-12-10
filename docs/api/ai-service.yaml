@@ -1,0 +1,92 @@
+openapi: 3.0.3
+info:
+  title: Xora AI Service (internal)
+  version: 1.0.0
+  description: |
+    Python FastAPI service that runs the pretrained fracture model.
+    Only the Node.js API calls it - never the browser or the phone.
+    The Node.js API waits up to 30 seconds, retries once on failure, then marks the analysis failed.
+    The response shape stays the same whatever model the AI person chooses.
+servers:
+  - url: http://localhost:8000
+    description: Local AI service
+paths:
+  /health:
+    get:
+      summary: Is the model loaded?
+      responses:
+        '200':
+          description: Ready
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+                  model: { type: string, example: '<model name>' }
+                  version: { type: string, example: '1.0' }
+  /predict:
+    post:
+      summary: Analyze one visit's X-ray views
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [images, views]
+              properties:
+                images:
+                  type: array
+                  items: { type: string, format: binary }
+                views:
+                  type: array
+                  description: Same order as images
+                  items: { type: string, enum: [AP, Lateral, PA, Oblique] }
+      responses:
+        '200':
+          description: Result
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PredictResponse' }
+        '422':
+          description: The image could not be analyzed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  detail: { type: string, example: Image is not a readable X-ray }
+components:
+  schemas:
+    PredictResponse:
+      type: object
+      required: [suspicion, results, model, version]
+      properties:
+        suspicion:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Highest suspicion across all views; the visit priority is set from this number
+          example: 78
+        region: { type: string, nullable: true, example: distal radius }
+        model: { type: string, example: '<model name>' }
+        version: { type: string, example: '1.0' }
+        results:
+          type: array
+          items:
+            type: object
+            properties:
+              view: { type: string, example: AP }
+              suspicion: { type: integer, example: 78 }
+              boxes:
+                type: array
+                description: Coordinates are fractions (0-1) of the image width and height
+                items:
+                  type: object
+                  properties:
+                    x: { type: number, example: 0.42 }
+                    y: { type: number, example: 0.51 }
+                    w: { type: number, example: 0.18 }
+                    h: { type: number, example: 0.15 }
+                    score: { type: number, example: 0.78 }
