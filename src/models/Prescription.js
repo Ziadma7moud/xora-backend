@@ -4,11 +4,11 @@ import { baseSchema, ref } from './baseSchema.js';
 
 const medicationSchema = new Schema(
   {
-    name: { type: String, required: true },
-    dose: { type: String, required: true },
+    name: { type: String, required: true, trim: true },
+    dose: { type: String, required: true, trim: true },
     route: { type: String, enum: ROUTES, required: true },
-    frequency: { type: String, required: true },
-    duration: { type: String, required: true },
+    frequency: { type: String, required: true, trim: true },
+    duration: { type: String, required: true, trim: true },
   },
   { _id: false },
 );

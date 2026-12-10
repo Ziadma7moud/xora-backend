@@ -15,6 +15,14 @@ export async function getOne(req, res) {
   sendOk(res, await service.getDetails(req.params.id, req.auth.role));
 }
 
+export async function assign(req, res) {
+  sendOk(res, await service.assign(req.params.id, req.auth.user));
+}
+
+export async function startReview(req, res) {
+  sendOk(res, await service.startReview(req.params.id, req.auth.user));
+}
+
 export async function cancel(req, res) {
   sendOk(res, await service.cancel(req.params.id, req.body.reason, req.auth.user));
 }

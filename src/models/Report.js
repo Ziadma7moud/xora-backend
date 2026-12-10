@@ -6,7 +6,7 @@ const reportSchema = baseSchema({
   visitId: ref('Visit', { required: true, unique: true }),
   patient: ref('Patient', { required: true, index: true }),
   doctor: ref('User', { required: true }),
-  findingsAndPlan: { type: String, required: true },
+  findingsAndPlan: { type: String, default: '' }, // may be empty in a draft
   patientSummary: String,
   isDraft: { type: Boolean, required: true },
   savedAt: { type: Date, default: Date.now },

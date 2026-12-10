@@ -9,7 +9,7 @@ import { withLock } from '../../utils/lock.js';
 import { paging } from '../../utils/pagination.js';
 import { notify } from '../notifications/notifications.service.js';
 import { startAnalysis } from './analysis.service.js';
-import { saveVisit, timelineEvent } from './visitChanges.js';
+import { saveVisit, timelineEvent } from '../../services/visitChanges.js';
 
 // The doctor can order an X-ray during the first exam only.
 const FIRST_EXAM_STATUSES = ['registered', 'called', 'in_review'];
@@ -185,6 +185,7 @@ export function upload(id, file, view, user) {
         dueAt: null,
         maxWaitMinutes: null,
         fairnessApplied: false,
+        overdueAt: null,
       });
       await saveVisit(visit, REPLACEABLE_STATUSES);
     }

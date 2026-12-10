@@ -89,3 +89,37 @@ They also answer with the standard errors where needed, for example 404 from
 `GET /imaging-requests/{id}/analysis` before every view is uploaded (the screen shows "Missing
 information"), and 409 from upload (patient not verified), from retry (analysis not failed) and from
 ordering an X-ray after the first exam.
+
+## 9. The queue has no "overdue" flag
+
+`QueueItem` has no field that says a case is past `dueAt`. Also, the `GET /queue` description only
+mentions `registered` visits under "awaiting".
+
+**What the back-end does.** Clients compare `dueAt` with `serverTime`. The back-end also sends one
+`visit_overdue` notification per case, to reception and to the doctor (all doctors if nobody took it).
+Like the front-end mock, the queue lists every open visit, including `waiting_xray` and `ai_processing`.
+
+**Proposed change.** Add `overdue` to `QueueItem`, and list the queue's statuses in the description.
+
+## 10. The AI result is approved through the diagnosis
+
+There is no endpoint to approve or reject the AI result, and none to record the first exam.
+
+**What the back-end does.** The verdict is `aiComparison` in `PUT /visits/{id}/diagnosis`. The first
+exam is assign, start-review and the clinical writes. The timeline event `first_exam` is never added.
+
+## 11. Clinical rules the contract does not state
+
+- Writing or completing needs the case: assigned to the caller and `called` or `in_review`. Otherwise
+  409 `CONFLICT`.
+- A prescription needs at least one medication (400), like the front-end mock.
+- `aiComparison` sent for a visit with no AI result is saved as `null`.
+- No staff endpoint downloads a PDF. `pdfUrl` is a signed link like `fileUrl`.
+- The PDFs use a Latin font, so Arabic text does not show correctly in them.
+
+## 12. Dashboard data with no source
+
+- `GET /dashboard/radiology` `alerts` are unread `system` notifications about an imaging request, like
+  the front-end mock. No endpoint reports an interrupted upload, so the list is empty today.
+- `GET /dashboard/admin` `recentActivity` reads the activity log, which nothing writes yet.
+- The contract does not say which staff `staffByRole` counts. The back-end counts active accounts.

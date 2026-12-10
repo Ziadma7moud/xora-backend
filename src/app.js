@@ -4,6 +4,7 @@ import { env } from './config/env.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { contract } from './middleware/openapi.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
+import { diagnosisRoutes, medicationRoutes, visitClinicalRoutes } from './modules/clinical/clinical.routes.js';
 import { dashboardRoutes } from './modules/dashboards/dashboards.routes.js';
 import { healthRoutes } from './modules/health/health.routes.js';
 import { imageRoutes, imagingRequestRoutes, visitImagingRoutes } from './modules/imaging/imaging.routes.js';
@@ -33,6 +34,9 @@ export function createApp() {
   app.use('/api/patients', patientRoutes);
   app.use('/api/visits', visitRoutes);
   app.use('/api/visits', visitImagingRoutes);
+  app.use('/api/visits', visitClinicalRoutes);
+  app.use('/api/diagnoses', diagnosisRoutes);
+  app.use('/api/medications', medicationRoutes);
   app.use('/api/queue', queueRoutes);
   app.use('/api/imaging-requests', imagingRequestRoutes);
   app.use('/api/images', imageRoutes);

@@ -34,6 +34,16 @@ If no X-ray is needed, the doctor completes the visit with no priority.
 - Fairness quota: after 3 critical cases in a row, the next slot goes to the longest-waiting case.
 - These numbers live in `src/constants/rules.js`. Do not repeat them elsewhere.
 
+## Queue
+
+Matches the front-end mock (`xora-dashboard/src/mocks/server/queueRules.ts`).
+
+- **Every open visit is in the queue**: `registered`, `waiting_xray`, `ai_processing`, `waiting_doctor`, `called`, `in_review`. Never `completed` or `cancelled`.
+- **ready**: has a priority and is `waiting_doctor`, `called` or `in_review`. Order: critical, urgent, normal, then earliest `dueAt`.
+- **awaiting**: every other open visit, by arrival time. Listed after the ready ones.
+- Fairness picks the longest-waiting `waiting_doctor` visit. If that one is critical, nothing changes.
+- Overdue: `QueueItem` has no field for it, so clients compare `dueAt` with `serverTime`. The back-end also sends one `visit_overdue` notification for a `waiting_doctor` or `called` visit past `dueAt`.
+
 ## Team decisions
 
 1. **Shared phone.** Several patients may share one phone number (for example a mother and her child), so registration must never refuse a phone that is already used. After the OTP, the patient app lets the user pick which patient to open.
@@ -72,6 +82,8 @@ Each operation's `x-roles` in the contract decides who may call it. `src/middlew
 
 - Step 1, foundation: structure, config, database, all models, staff and patient auth, role checks, envelopes, error handler, request validation, seed. Done.
 - Step 2, reception: me, notifications, patients, visits (list, open, details, cancel), queue, reception dashboard, and the two imaging-request reads for radiology. Tests in `tests/` (`npm test`). Contract problems are in `docs/CONTRACT_GAPS.md`. Done.
-- The doctor module must push an `assigned` timeline event when a doctor takes a case: the queue fairness rule counts those.
+- `POST /visits/{id}/assign` pushes the `assigned` timeline event: the queue fairness rule counts those.
 - Step 3, imaging: all 11 imaging endpoints, AI call in the background, local file storage (`src/services/storage.js`). Done.
-- Not built: admin, assign and start-review, clinical, the other dashboards, patient app (except auth). Calls return 404 `NOT_FOUND`.
+- Step 4, doctor: the 7 clinical endpoints (completion builds PDFs with `pdfkit`), assign, start-review, the radiology, doctor and admin dashboards, overdue notifications. Done.
+- Not built: the 13 admin endpoints and the 21 patient app endpoints (auth is built). Calls return 404 `NOT_FOUND`.
+- Nothing writes the activity log yet. The admin module must, or the admin dashboard's `recentActivity` stays empty.

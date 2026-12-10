@@ -9,6 +9,14 @@ export const FAIRNESS_QUOTA = 3;
 
 export const AI_TIMEOUT_MS = 30_000;
 
+// With a priority, a visit in one of these is "ready" in the queue. Every other open visit is
+// "awaiting". Same lists as the front-end (config/queue.ts).
+export const READY_STATUSES = Object.freeze(['waiting_doctor', 'called', 'in_review']);
+
+// The patient has not been seen yet, so passing dueAt makes the case overdue.
+export const OVERDUE_STATUSES = Object.freeze(['waiting_doctor', 'called']);
+export const OVERDUE_CHECK_MS = 30_000;
+
 export function priorityFor(suspicion) {
   if (suspicion >= PRIORITY_THRESHOLDS.critical) return 'critical';
   if (suspicion >= PRIORITY_THRESHOLDS.urgent) return 'urgent';

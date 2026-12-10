@@ -3,11 +3,30 @@
 import { connectDb, disconnectDb } from '../config/db.js';
 import { env } from '../config/env.js';
 import { DEFAULT_ROLES } from '../constants/roles.js';
-import { Department, Patient, Role, Settings, User } from '../models/index.js';
+import { Department, DiagnosisCode, Medication, Patient, Role, Settings, User } from '../models/index.js';
 import { hashPassword } from '../utils/password.js';
 import { nextPatientCode } from '../utils/sequence.js';
 
 const DEPARTMENTS = ['Emergency', 'Radiology', 'Reception', 'Administration'];
+
+// The dropdowns of the doctor's case.
+const DIAGNOSIS_CODES = [
+  { code: 'S42.0', label: 'Clavicle fracture' },
+  { code: 'S52.5', label: 'Distal radius fracture' },
+  { code: 'S62.0', label: 'Scaphoid fracture' },
+  { code: 'S62.6', label: 'Finger fracture' },
+  { code: 'S63.5', label: 'Wrist sprain' },
+  { code: 'S82.6', label: 'Lateral malleolus fracture' },
+  { code: 'S92.3', label: 'Metatarsal fracture' },
+  { code: 'S93.4', label: 'Ankle sprain' },
+];
+const MEDICATIONS = [
+  'Ibuprofen 400 mg tablet',
+  'Paracetamol 500 mg tablet',
+  'Diclofenac gel 1%',
+  'Naproxen 250 mg tablet',
+  'Tramadol 50 mg capsule',
+];
 
 const STAFF = [
   { role: 'admin', name: 'Sara Hassan', email: 'sara.hassan@xora-hospital.eg', phone: '01012345671', department: 'Administration' },
@@ -38,6 +57,13 @@ async function seed() {
     { $set: { 'security.adminTwoStep': false } },
     { upsert: true, setDefaultsOnInsert: true },
   );
+
+  for (const { code, label } of DIAGNOSIS_CODES) {
+    await DiagnosisCode.updateOne({ code }, { label }, { upsert: true });
+  }
+  for (const name of MEDICATIONS) {
+    await Medication.updateOne({ name }, {}, { upsert: true });
+  }
 
   const departmentIds = {};
   for (const name of DEPARTMENTS) {

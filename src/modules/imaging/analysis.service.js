@@ -7,7 +7,7 @@ import { keyOf, storage } from '../../services/storage.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { withLock } from '../../utils/lock.js';
 import { notify } from '../notifications/notifications.service.js';
-import { saveVisit, timelineEvent } from './visitChanges.js';
+import { saveVisit, timelineEvent } from '../../services/visitChanges.js';
 
 const aiSettings = async () => ((await Settings.findOne({ key: 'global' })) ?? new Settings()).ai;
 

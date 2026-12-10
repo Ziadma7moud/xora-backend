@@ -193,6 +193,69 @@ export function toAnalysis(analysis) {
   };
 }
 
+// Contract schema: Diagnosis. A draft leaves out what is not filled in yet.
+export async function toDiagnosis(diagnosis) {
+  await diagnosis.populate('doctor');
+  const { primaryDiagnosis } = diagnosis;
+  return {
+    id: diagnosis.id,
+    visitId: String(diagnosis.visitId),
+    primaryDiagnosis: primaryDiagnosis
+      ? { code: primaryDiagnosis.code ?? undefined, label: primaryDiagnosis.label ?? undefined }
+      : undefined,
+    clinicalFindings: diagnosis.clinicalFindings ?? undefined,
+    severity: diagnosis.severity ?? undefined,
+    disposition: diagnosis.disposition ?? undefined,
+    aiComparison: diagnosis.aiComparison,
+    isDraft: diagnosis.isDraft,
+    doctor: diagnosis.doctor?.name,
+    savedAt: diagnosis.savedAt,
+  };
+}
+
+// Contract schema: Report
+export async function toReport(report, visitCode) {
+  await report.populate('doctor');
+  return {
+    id: report.id,
+    visitId: String(report.visitId),
+    visitCode,
+    findingsAndPlan: report.findingsAndPlan,
+    patientSummary: report.patientSummary ?? undefined,
+    isDraft: report.isDraft,
+    doctor: report.doctor?.name,
+    savedAt: report.savedAt,
+    pdfUrl: report.pdfUrl ? fileUrl(report.pdfUrl) : null,
+  };
+}
+
+// Contract schema: Prescription
+export async function toPrescription(prescription, visitCode) {
+  await prescription.populate('doctor');
+  return {
+    id: prescription.id,
+    visitId: String(prescription.visitId),
+    visitCode,
+    medications: prescription.medications.map(({ name, dose, route, frequency, duration }) => ({
+      name,
+      dose,
+      route,
+      frequency,
+      duration,
+    })),
+    instructions: prescription.instructions ?? undefined,
+    allergyWarning: prescription.allergyWarning,
+    doctor: prescription.doctor?.name,
+    savedAt: prescription.savedAt,
+    pdfUrl: prescription.pdfUrl ? fileUrl(prescription.pdfUrl) : null,
+  };
+}
+
+// Contract schema: ActivityLog
+export function toActivityLog({ id, at, user, action, module, result }) {
+  return { id, at, user: user ? { id: user.id, name: user.name } : undefined, action, module, result };
+}
+
 // Contract schema: Notification
 export function toNotification(notification) {
   const { id, type, title, body, link, read, createdAt } = notification;

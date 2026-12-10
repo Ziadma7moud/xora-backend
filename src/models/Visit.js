@@ -34,6 +34,7 @@ const visitSchema = baseSchema({
   dueAt: { type: Date, default: null },
   maxWaitMinutes: { type: Number, default: null },
   fairnessApplied: { type: Boolean, default: false },
+  overdueAt: { type: Date, default: null }, // when the staff were told that dueAt passed
 
   disposition: { type: String, enum: [...DISPOSITIONS, null], default: null },
   completedAt: { type: Date, default: null },

@@ -47,7 +47,7 @@ All of them use the password `Str0ngPass!` (`SEED_PASSWORD` in `.env`).
 | radiographer | omar.nabil@xora-hospital.eg | `POST /api/auth/login` |
 | patient | 01012345678 | `POST /api/patient/auth/login` |
 
-Running `npm run seed` again is safe. It deletes nothing and resets these users to the values above.
+Running `npm run seed` again is safe. It deletes nothing and resets these users to the values above. It also fills the diagnosis code and medication lists.
 
 Try one in PowerShell:
 
@@ -82,6 +82,7 @@ All paths start with `/api`.
 | | `GET /visits/{id}` | all staff |
 | | `POST /visits/{id}/cancel` | receptionist, doctor |
 | Queue | `GET /queue` | receptionist, doctor |
+| | `POST /visits/{id}/assign`, `/start-review` | doctor |
 | Imaging | `POST /visits/{id}/imaging-requests` | doctor |
 | | `GET /imaging-requests` (history: `?uploadedBy=me`) | radiographer |
 | | `GET /imaging-requests/{id}`, `GET /imaging-requests/{id}/analysis` | radiographer, doctor |
@@ -89,7 +90,10 @@ All paths start with `/api`.
 | | `POST /imaging-requests/{id}/analysis/retry` | radiographer, admin |
 | | `DELETE /images/{id}` | radiographer |
 | | `PATCH /images/{id}`, `GET /visits/{id}/images`, `GET /visits/{id}/analysis` | doctor |
-| Dashboards | `GET /dashboard/reception` | receptionist |
+| Clinical | `GET /visits/{id}/case`, `PUT /visits/{id}/diagnosis`, `/report`, `/prescription` | doctor |
+| | `POST /visits/{id}/complete` | doctor |
+| | `GET /diagnoses/codes`, `GET /medications` | doctor |
+| Dashboards | `GET /dashboard/reception`, `/radiology`, `/doctor`, `/admin` | the role in the path (`/radiology`: radiographer) |
 
 Every other endpoint of the contract answers 404 `NOT_FOUND`.
 
@@ -99,6 +103,19 @@ Good to know:
 - `GET /visits?date=` takes `today` or `YYYY-MM-DD`. Days are in UTC.
 - Encode query values (`encodeURIComponent`). A raw reserved character such as `,` or `:` in `search` answers 400.
 - Open questions about the contract are in [docs/CONTRACT_GAPS.md](docs/CONTRACT_GAPS.md).
+
+## The doctor's case
+
+1. `POST /visits/{id}/assign` takes the case (`called`). `/start-review` moves it to `in_review`.
+2. Write the diagnosis, report and prescription. Only the doctor who holds the case can (otherwise 409). `isDraft: true` saves unfinished work.
+3. To approve or reject the AI result, send `aiComparison` (`agree`, `disagree` or `unclear`) with the diagnosis. It is required when there is an AI result.
+4. `POST /visits/{id}/complete` needs a final diagnosis and report. The X-ray and the prescription are optional. It builds the PDFs (`pdfUrl`).
+
+## The queue
+
+Every open visit is listed: first those with a priority (critical, urgent, normal, then due time), then those still awaiting one, by arrival time. After 3 critical cases in a row, the longest-waiting patient goes first.
+
+A case is overdue when `dueAt` is before `serverTime`. The API also sends a `visit_overdue` notification, checked every 30 seconds.
 
 ## X-rays and the AI
 
@@ -115,13 +132,13 @@ Uploading a view again replaces it. After the AI has started, that clears the re
 
 Images are saved in `uploads/` (not in git). Change the folder with `UPLOAD_DIR`. `STORAGE_DRIVER=local` is the only driver; a cloud one goes in `src/services/storage.js`.
 
-`fileUrl` is a full address that starts with `PUBLIC_BASE_URL` (`http://localhost:5000`). Use it as it is:
+`fileUrl` and `pdfUrl` are full addresses that start with `PUBLIC_BASE_URL` (`http://localhost:5000`). Use them as they are:
 
 ```jsx
 <img src={image.fileUrl} />
 ```
 
-The link needs no token, and stops working after one hour. Read the image again to get a new one.
+A link needs no token, and stops working after one hour. Read the image or document again to get a new one.
 
 ## Emails and SMS
 

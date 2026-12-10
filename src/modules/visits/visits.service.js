@@ -1,12 +1,18 @@
 import { isValidObjectId } from 'mongoose';
 import { OPEN_VISIT_STATUSES } from '../../constants/enums.js';
-import { Patient, Visit } from '../../models/index.js';
+import { Patient, User, Visit } from '../../models/index.js';
 import { toVisit, toVisitSummaries } from '../../services/serializers.js';
+import { timelineEvent } from '../../services/visitChanges.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { paging } from '../../utils/pagination.js';
 import { nextVisitCode } from '../../utils/sequence.js';
+import { notify } from '../notifications/notifications.service.js';
+import { orderQueue } from '../queue/queue.service.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+// A doctor can take a visit for the first exam, or for the review after the AI result.
+const WAITING_STATUSES = ['registered', 'waiting_doctor'];
 
 const alreadyOpen = () => ApiError.conflict('Patient already has an open visit');
 
@@ -87,4 +93,50 @@ export async function cancel(id, reason, user) {
 
   if (!(await Visit.exists({ _id: id }))) throw ApiError.notFound('Visit not found');
   throw ApiError.conflict('This visit is already closed');
+}
+
+// One step, so two doctors cannot take the same case.
+export async function assign(id, user) {
+  const { chosen } = await orderQueue();
+  const visit = await Visit.findOneAndUpdate(
+    { _id: id, status: { $in: WAITING_STATUSES }, assignedDoctor: { $in: [null, user._id] } },
+    {
+      $set: { status: 'called', assignedDoctor: user._id, ...(chosen?.id === id && { fairnessApplied: true }) },
+      // The queue's fairness rule counts these events.
+      $push: { timeline: timelineEvent('assigned', 'Doctor took the case', user.name) },
+    },
+    { returnDocument: 'after' },
+  );
+  if (!visit) {
+    const current = await Visit.findById(id);
+    if (!current) throw ApiError.notFound('Visit not found');
+    if (current.assignedDoctor && !current.assignedDoctor.equals(user._id)) {
+      throw ApiError.conflict('Another doctor already took this case');
+    }
+    throw ApiError.conflict('This visit is not waiting for a doctor');
+  }
+
+  const patient = await Patient.findById(visit.patient);
+  await notify(await User.distinct('_id', { role: 'receptionist', status: 'active' }), {
+    type: 'visit_stage_changed',
+    title: 'Patient called',
+    body: `${patient.fullName} was called by the doctor.`,
+    link: `/visits/${visit.id}`,
+  });
+  return toVisit(visit);
+}
+
+export async function startReview(id, user) {
+  const visit = await Visit.findOneAndUpdate(
+    { _id: id, status: 'called', assignedDoctor: user._id },
+    {
+      $set: { status: 'in_review' },
+      $push: { timeline: timelineEvent('review_started', 'Review started', user.name) },
+    },
+    { returnDocument: 'after' },
+  );
+  if (visit) return toVisit(visit);
+
+  if (!(await Visit.exists({ _id: id }))) throw ApiError.notFound('Visit not found');
+  throw ApiError.conflict('Take the case before starting the review');
 }

@@ -1,10 +1,9 @@
 import { Patient, Visit } from '../../models/index.js';
 import { toPatient, toPatientLimited, toPatientSummaries, toVisitSummaries } from '../../services/serializers.js';
 import { ApiError } from '../../utils/ApiError.js';
+import { escapeRegex } from '../../utils/escapeRegex.js';
 import { paging } from '../../utils/pagination.js';
 import { nextPatientCode } from '../../utils/sequence.js';
-
-const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 async function findPatient(id) {
   const patient = await Patient.findById(id);
