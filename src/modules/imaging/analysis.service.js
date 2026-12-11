@@ -1,4 +1,5 @@
 // The AI step: runs in the background after the last view is uploaded, and on retry.
+import { CLOSED_VISIT_STATUSES } from '../../constants/enums.js';
 import { WAIT_MINUTES, priorityFor } from '../../constants/rules.js';
 import { Analysis, ImagingRequest, Settings, User, Visit, XrayImage } from '../../models/index.js';
 import { logActivity } from '../../services/activityLog.js';
@@ -193,7 +194,14 @@ export function retry(requestId, user) {
     const visit = await Visit.findById(analysis.visitId);
     if (visit.status !== 'ai_processing') throw ApiError.conflict('This visit is already closed');
 
-    analysis.set({ status: 'processing', attempts: analysis.attempts + 1, startedAt: new Date(), error: null });
+    analysis.set({
+      status: 'processing',
+      attempts: analysis.attempts + 1,
+      startedAt: new Date(),
+      error: null,
+      escalatedAt: null,
+      escalationReason: null,
+    });
     await analysis.save();
     await ImagingRequest.updateOne({ _id: analysis.imagingRequestId }, { status: 'uploaded' });
     await clearAlerts(analysis.imagingRequestId);
@@ -201,6 +209,38 @@ export function retry(requestId, user) {
     const data = toAnalysis(analysis);
     runInBackground(analysis);
     return data;
+  });
+}
+
+// The radiographer gives up on a failed analysis and hands it to the doctor and the admin.
+export function escalate(requestId, reason, user) {
+  const why = reason.trim();
+  if (!why) throw ApiError.validation('reason required', { reason: 'required' });
+  return withLock(requestId, async () => {
+    const analysis = await findByRequest(requestId);
+    if (analysis.status !== 'failed') throw ApiError.conflict('Only a failed analysis can be escalated');
+    const visit = await Visit.findById(analysis.visitId);
+    if (CLOSED_VISIT_STATUSES.includes(visit.status)) throw ApiError.conflict('This visit is already closed');
+    if (analysis.escalatedAt) return toAnalysis(analysis);
+
+    analysis.set({ escalatedAt: new Date(), escalationReason: why });
+    await analysis.save();
+
+    const request = await ImagingRequest.findById(requestId).populate('patient');
+    const message = { type: 'analysis_failed', title: 'AI analysis escalated' };
+    const said = `radiology escalated the failed AI analysis. Reason: ${why}`;
+    await notify([request.requestedBy], {
+      ...message,
+      body: `${request.patient.fullName} · ${visit.visitCode}: ${said}`,
+      link: `/cases/${visit.id}`,
+    });
+    // No patient name: the admin may not see patient data.
+    await notify(await User.distinct('_id', { role: 'admin', status: 'active' }), {
+      ...message,
+      body: `${visit.visitCode}: ${said}`,
+    });
+    await logActivity(user, 'imaging', `Escalated the failed AI analysis of visit ${visit.visitCode}`);
+    return toAnalysis(analysis);
   });
 }
 

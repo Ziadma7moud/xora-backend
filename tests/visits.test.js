@@ -5,6 +5,7 @@ import {
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { Visit } from '../src/models/index.js';
+import { dayOf } from '../src/utils/day.js';
 
 let as;
 let patient;
@@ -77,7 +78,7 @@ describe('GET /visits', () => {
     assert.deepEqual(ids(await list('?status=completed')), [old.id]);
     assert.deepEqual(ids(await list('?priority=urgent')), [urgent.id]);
     assert.deepEqual(ids(await list('?date=today')), [urgent.id]);
-    assert.deepEqual(ids(await list(`?date=${old.arrivalTime.toISOString().slice(0, 10)}`)), [old.id]);
+    assert.deepEqual(ids(await list(`?date=${dayOf(old.arrivalTime)}`)), [old.id]);
     assert.deepEqual(ids(await list('?assignedTo=me', 'doctor')), [old.id]);
     assert.equal((await list('?limit=1')).body.meta.total, 2);
   });

@@ -21,7 +21,16 @@ export async function verify(req, res) {
 
 export async function upload(req, res) {
   const file = req.files?.find((f) => f.fieldname === 'image');
-  sendCreated(res, await service.upload(req.params.id, file, req.body.view, req.auth.user));
+  const { view, side, technicianNote } = req.body;
+  sendCreated(res, await service.upload(req.params.id, file, { view, side, technicianNote }, req.auth.user));
+}
+
+export async function reportMismatch(req, res) {
+  sendOk(res, await service.reportMismatch(req.params.id, req.body.reason, req.auth.user));
+}
+
+export async function escalateAnalysis(req, res) {
+  sendOk(res, await analysis.escalate(req.params.id, req.body.reason, req.auth.user));
 }
 
 export async function getAnalysis(req, res) {

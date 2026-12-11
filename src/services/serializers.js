@@ -23,6 +23,9 @@ export async function toUser(user) {
     permissions: await permissionsOf(user.role),
     lastActiveAt: user.lastActiveAt,
     createdAt: user.createdAt,
+    staffId: user.staffId,
+    shift: user.shift || undefined,
+    passwordChangedAt: user.passwordChangedAt,
   };
 }
 
@@ -123,7 +126,9 @@ export async function toVisit(visit, { limitedPatient = false } = {}) {
 // Contract schema: ImagingRequest
 export async function toImagingRequests(requests) {
   await Promise.all(
-    requests.map((r) => r.populate([{ path: 'patient' }, { path: 'visitId' }, { path: 'requestedBy' }])),
+    requests.map((r) =>
+      r.populate([{ path: 'patient' }, { path: 'visitId' }, { path: 'requestedBy' }, { path: 'holdBy' }]),
+    ),
   );
   const ids = requests.map((r) => r._id);
   const [images, analyses] = await Promise.all([
@@ -155,6 +160,9 @@ export async function toImagingRequests(requests) {
       verifiedAt: request.verifiedAt,
       uploadedViews: own.map((image) => image.view),
       analysisStatus: analysis?.status ?? 'pending',
+      hold: request.holdAt
+        ? { reason: request.holdReason, reportedAt: request.holdAt, reportedBy: request.holdBy?.name }
+        : null,
     };
   });
 }
@@ -172,6 +180,8 @@ export async function toXrayImages(images) {
     uploadedBy: image.uploadedBy?.name,
     uploadedAt: image.uploadedAt,
     reviewedByDoctor: image.reviewedByDoctor,
+    side: image.side,
+    technicianNote: image.technicianNote,
   }));
 }
 
@@ -190,6 +200,8 @@ export function toAnalysis(analysis) {
     startedAt: analysis.startedAt,
     completedAt: analysis.completedAt,
     error: analysis.error,
+    escalatedAt: analysis.escalatedAt,
+    escalationReason: analysis.escalationReason,
   };
 }
 

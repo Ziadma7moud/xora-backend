@@ -1,5 +1,5 @@
 import { model } from 'mongoose';
-import { VIEWS } from '../constants/enums.js';
+import { SIDES, VIEWS } from '../constants/enums.js';
 import { baseSchema, ref } from './baseSchema.js';
 
 const xrayImageSchema = baseSchema({
@@ -14,6 +14,8 @@ const xrayImageSchema = baseSchema({
   uploadedBy: ref('User', { required: true, index: true }),
   uploadedAt: { type: Date, default: Date.now },
   reviewedByDoctor: { type: Boolean, default: false },
+  side: { type: String, enum: SIDES }, // as the radiographer saw it; the order keeps its own
+  technicianNote: String,
 });
 
 // One image per requested view.

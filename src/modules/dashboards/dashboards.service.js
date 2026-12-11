@@ -1,12 +1,13 @@
 import { STAFF_ROLES } from '../../constants/enums.js';
 import { READY_STATUSES } from '../../constants/rules.js';
-import { ActivityLog, ImagingRequest, Notification, Patient, User, Visit, XrayImage } from '../../models/index.js';
+import { ActivityLog, Analysis, ImagingRequest, Notification, Patient, User, Visit, XrayImage } from '../../models/index.js';
 import {
   toActivityLog,
   toImagingRequests,
   toNotification,
   toPatientSummaries,
 } from '../../services/serializers.js';
+import { startOfDay } from '../../utils/day.js';
 import { ALERT_TYPES } from '../imaging/alerts.service.js';
 import { getQueue } from '../queue/queue.service.js';
 
@@ -15,18 +16,34 @@ const QUEUE_TOP = 5;
 const RECENT_ACTIVITY = 10;
 
 export async function reception() {
-  const [recent, queue] = await Promise.all([
+  const todaySince = startOfDay();
+  const [recent, queue, registeredToday] = await Promise.all([
     Patient.find().sort({ createdAt: -1, _id: -1 }).limit(RECENT),
     getQueue(),
+    Patient.countDocuments({ createdAt: { $gte: todaySince } }),
   ]);
-  return { recentRegistrations: await toPatientSummaries(recent), queueCounts: queue.counts };
+  return {
+    recentRegistrations: await toPatientSummaries(recent),
+    queueCounts: queue.counts,
+    todaySince,
+    registeredToday,
+  };
 }
 
-// Requests with an upload today (UTC), the newest upload first.
+// From the start of the AI call to its result, over the analyses completed today. A retried
+// analysis counts from its last attempt.
+async function averageAnalysisSeconds() {
+  const [today] = await Analysis.aggregate([
+    { $match: { status: 'completed', completedAt: { $gte: startOfDay() } } },
+    { $group: { _id: null, ms: { $avg: { $subtract: ['$completedAt', '$startedAt'] } } } },
+  ]);
+  return today ? Math.round(today.ms / 1000) : null;
+}
+
+// Requests with an upload today, the newest upload first.
 async function uploadedToday() {
-  const midnight = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
   const uploads = await XrayImage.aggregate([
-    { $match: { uploadedAt: { $gte: midnight } } },
+    { $match: { uploadedAt: { $gte: startOfDay() } } },
     { $group: { _id: '$imagingRequestId', last: { $max: '$uploadedAt' } } },
     { $sort: { last: -1 } },
   ]);
@@ -37,7 +54,7 @@ async function uploadedToday() {
 
 export async function radiology(user) {
   const cancelled = await Visit.distinct('_id', { status: 'cancelled' });
-  const [pending, uploads, alerts] = await Promise.all([
+  const [pending, uploads, alerts, average] = await Promise.all([
     ImagingRequest.find({ status: { $in: ['pending', 'verified'] }, visitId: { $nin: cancelled } })
       .sort({ requestedAt: 1, _id: 1 }),
     uploadedToday(),
@@ -45,8 +62,10 @@ export async function radiology(user) {
     // request, failed AI).
     Notification.find({ user: user._id, read: false, type: { $in: ALERT_TYPES }, link: /^\/imaging-requests\// })
       .sort({ createdAt: -1 }),
+    averageAnalysisSeconds(),
   ]);
   return {
+    averageAnalysisSeconds: average,
     pendingRequests: await toImagingRequests(pending),
     recentUploads: await toImagingRequests(uploads),
     alerts: alerts.map(toNotification),

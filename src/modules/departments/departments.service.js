@@ -2,6 +2,7 @@
 import { OPEN_VISIT_STATUSES, STAFF_ROLES } from '../../constants/enums.js';
 import { IMAGING_OVERDUE_MINUTES, OVERDUE_STATUSES, SHIFT_HOURS } from '../../constants/rules.js';
 import { Analysis, Department, ImagingRequest, Patient, User, Visit } from '../../models/index.js';
+import { startOfDay } from '../../utils/day.js';
 
 const byName = () => Department.find().sort({ name: 1 });
 
@@ -11,7 +12,6 @@ export async function list() {
 
 const metric = (label, value) => ({ label, value: String(value) });
 const counted = (n, thing) => `${n} ${thing}${n === 1 ? '' : 's'}`;
-const startOfToday = () => new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
 
 // A department has no cases of its own, so its card shows the work of the role most of its
 // staff have.
@@ -51,7 +51,7 @@ const CARDS = {
   },
 
   async receptionist() {
-    const today = { $gte: startOfToday() };
+    const today = { $gte: startOfDay() };
     const [registrations, visits, waiting] = await Promise.all([
       Patient.countDocuments({ createdAt: today }),
       Visit.countDocuments({ arrivalTime: today }),

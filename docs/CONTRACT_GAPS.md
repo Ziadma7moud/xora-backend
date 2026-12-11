@@ -1,7 +1,7 @@
 # Contract gaps
 
 Things the back-end needs that `docs/api/openapi.yaml` does not have, or says in two ways.
-Each open item needs a team decision. The contract was changed for items 1 and 5
+Each open item needs a team decision. The contract was changed for items 1, 5 and 7
 (see [CONTRACT_CHANGES.md](CONTRACT_CHANGES.md)).
 
 ## 1. Shared phone: the app can pick a patient (solved)
@@ -63,9 +63,11 @@ AI again. After a doctor takes the case it answers 409 `CONFLICT`.
 
 ## 7. A failed analysis
 
-- There is no "Escalate to admin" endpoint (the screen has the button). The back-end notifies the
-  administrators on every failure while `settings.ai.escalateToAdmins` is on.
-- There is no "Report mismatch" endpoint either (the front-end team marked it out of scope).
+- "Escalate to admin" and "Report mismatch" now have endpoints (see
+  [CONTRACT_CHANGES.md](CONTRACT_CHANGES.md)). The Figma screens have no reason field, so the
+  front-end writes the reason from what the screen shows.
+- The back-end also notifies the administrators on every failure while
+  `settings.ai.escalateToAdmins` is on.
 - The contract does not say what `Analysis.attempts` counts. The back-end counts runs: 1 for the
   upload, plus 1 for each manual retry. The automatic second call is not counted, because the screen
   offers "Retry" only while `attempts` is 1.
@@ -102,7 +104,8 @@ exam is assign, start-review and the clinical writes. The timeline event `first_
   409 `CONFLICT`.
 - A prescription needs at least one medication (400), like the front-end mock.
 - `aiComparison` sent for a visit with no AI result is saved as `null`.
-- No staff endpoint downloads a PDF. `pdfUrl` is a signed link like `fileUrl`.
+- No staff endpoint downloads a report or prescription PDF. `pdfUrl` is a signed link like
+  `fileUrl`. (The registration form has its own endpoint.)
 
 ## 12. Dashboard data with no source
 
@@ -141,7 +144,8 @@ imaging request id.
 ## 16. Departments
 
 - No endpoint creates, edits or removes a department. They come from `npm run seed`.
-- There is no shift schedule. `staffOnShift` counts staff who signed in during the last 12 hours.
+- There is no shift schedule. `User.shift` is free text for the profile screen, so `staffOnShift`
+  still counts staff who signed in during the last 12 hours.
 - Visits do not belong to a department. A card shows the work of the role most of its staff have, and
   `load` is `high` when that work has something overdue.
 

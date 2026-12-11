@@ -20,6 +20,10 @@ const imagingRequestSchema = baseSchema({
   verifiedBy: ref('User', { default: null }),
   verifiedAt: { type: Date, default: null },
   overdueAt: { type: Date, default: null }, // when radiology was told that the wait is too long
+  // A reported identity mismatch, until the patient is verified.
+  holdReason: { type: String, default: null },
+  holdAt: { type: Date, default: null },
+  holdBy: ref('User', { default: null }),
 });
 
 imagingRequestSchema.index({ status: 1, requestedAt: 1 });

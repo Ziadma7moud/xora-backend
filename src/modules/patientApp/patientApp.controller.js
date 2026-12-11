@@ -1,13 +1,7 @@
 // Every call passes the logged-in patient, never an id from the request, so the service can
 // only reach that patient's own data.
-import { sendCreatedEmpty, sendOk } from '../../utils/respond.js';
+import { sendCreatedEmpty, sendFile, sendOk } from '../../utils/respond.js';
 import * as service from './patientApp.service.js';
-
-function sendFile(res, { name, type, content }) {
-  res.attachment(name); // handles non-English file names
-  res.set({ 'content-type': type, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' });
-  res.send(content);
-}
 
 export async function home(req, res) {
   sendOk(res, await service.home(req.auth.patient));

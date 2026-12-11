@@ -84,6 +84,7 @@ All paths start with `/api`.
 | Patients | `GET /patients`, `POST /patients` | receptionist, doctor (register: receptionist only) |
 | | `GET /patients/{id}` | receptionist, doctor, radiographer (limited fields) |
 | | `PATCH /patients/{id}` | receptionist |
+| | `GET /patients/{id}/registration-form` (PDF) | receptionist |
 | | `GET /patients/{id}/visits` | receptionist, doctor |
 | Visits | `GET /visits`, `POST /visits` | receptionist, doctor (open: receptionist only) |
 | | `GET /visits/{id}` | all staff |
@@ -95,6 +96,7 @@ All paths start with `/api`.
 | | `GET /imaging-requests/{id}`, `GET /imaging-requests/{id}/analysis` | radiographer, doctor |
 | | `POST /imaging-requests/{id}/verify`, `/images` | radiographer |
 | | `POST /imaging-requests/{id}/analysis/retry` | radiographer, admin |
+| | `POST /imaging-requests/{id}/mismatch`, `/analysis/escalate` | radiographer |
 | | `DELETE /images/{id}` | radiographer |
 | | `GET /visits/{id}/images` | doctor, radiographer |
 | | `PATCH /images/{id}`, `GET /visits/{id}/analysis` | doctor |
@@ -111,7 +113,7 @@ All paths start with `/api`.
 Good to know:
 
 - There is no separate "confirm visit" call: `POST /visits` puts the patient in the doctor queue.
-- `GET /visits?date=` takes `today` or `YYYY-MM-DD`. Days are in UTC.
+- `GET /visits?date=` takes `today` or `YYYY-MM-DD`. Days are in Cairo time (`Africa/Cairo`).
 - Encode query values (`encodeURIComponent`). A raw reserved character such as `,` or `:` in `search` answers 400.
 - Open questions about the contract are in [docs/CONTRACT_GAPS.md](docs/CONTRACT_GAPS.md).
 
@@ -157,6 +159,10 @@ A case is overdue when `dueAt` is before `serverTime`. The API also sends a `vis
 
 If the AI fails twice (each call waits up to 30 seconds), the analysis and the request become `failed` and the visit stays in `ai_processing`. `analysis.error` says why. `POST /imaging-requests/{id}/analysis/retry` runs it again.
 
+Each upload may carry `side` and `technicianNote`. The doctor reads them with the images.
+
+If the person is not the patient on the request, `POST /imaging-requests/{id}/mismatch` puts it on hold and tells reception and the doctor. Verifying the patient lifts the hold. A failed analysis can be escalated to the doctor and the admin with `POST /imaging-requests/{id}/analysis/escalate`.
+
 Uploading a view again replaces it. After the AI has started, that clears the result and the priority and runs the AI again; it is refused once a doctor has taken the case.
 
 ## Uploaded files
@@ -173,7 +179,7 @@ A link needs no token, and stops working after one hour. Read the image or docum
 
 ## PDFs
 
-Reports and prescriptions can hold Arabic, English or both. A line that starts in Arabic is aligned right. `npm run pdf:sample` writes [docs/samples/prescription-sample.pdf](docs/samples/prescription-sample.pdf).
+Reports, prescriptions and registration forms can hold Arabic, English or both. A line that starts in Arabic is aligned right. `npm run pdf:sample` writes [docs/samples/prescription-sample.pdf](docs/samples/prescription-sample.pdf).
 
 ## Emails and SMS
 

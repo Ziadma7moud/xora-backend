@@ -1,5 +1,53 @@
 # Contract changes
 
+## Real data for the web screens
+
+For the web developer. Everything here is **additive**: new endpoints, new optional fields, and new
+fields in responses. No path or old field was changed or removed. The Flutter app needs no change.
+
+### New endpoints
+
+| Endpoint | Who | What it does |
+| --- | --- | --- |
+| `GET /patients/{id}/registration-form` | receptionist | The registration form as a PDF (Arabic and English). Needs the `Authorization` header. |
+| `POST /imaging-requests/{id}/mismatch` | radiographer | "Report mismatch". Body: `{ "reason": "…" }` (1 to 500 characters). Answers with the `ImagingRequest`. |
+| `POST /imaging-requests/{id}/analysis/escalate` | radiographer | "Escalate to admin". Body: `{ "reason": "…" }`. Answers with the `Analysis`. |
+
+**Mismatch.** The request goes on hold: `status` becomes `pending` again, `verifiedAt` is cleared and
+`hold` is set. Reception and the requesting doctor are notified, and the activity log records it.
+A successful `POST /imaging-requests/{id}/verify` lifts the hold. It answers 409 once an image is
+uploaded or the visit is closed. Reporting a held request again changes nothing.
+
+**Escalate.** Works only on a `failed` analysis (otherwise 409). The requesting doctor and the admins
+are notified, and the activity log records it. The admin's notification names the visit by code only.
+Escalating again changes nothing. A retry clears the escalation.
+
+### New request fields
+
+| Endpoint | Field | Notes |
+| --- | --- | --- |
+| `POST /imaging-requests/{id}/images` | `side` | optional: `left`, `right`, `bilateral` or `none` |
+| `POST /imaging-requests/{id}/images` | `technicianNote` | optional, up to 500 characters |
+| `POST /users`, `PATCH /users/{id}` | `shift` | optional text, for example `Morning · 08:00–16:00`. An empty string removes it. |
+
+### New response fields
+
+| Schema or endpoint | Field | Notes |
+| --- | --- | --- |
+| `XrayImage` | `side`, `technicianNote` | What the technician sent. The patient app never receives `technicianNote`. |
+| `ImagingRequest` | `hold` | `null`, or `{ reason, reportedAt, reportedBy }` |
+| `Analysis` | `escalatedAt`, `escalationReason` | `null` until escalated |
+| `User` | `staffId` | `STF-0001`, made by the server, unique |
+| `User` | `shift` | missing when not set |
+| `User` | `passwordChangedAt` | the last time a password was set |
+| `GET /dashboard/reception` | `todaySince`, `registeredToday` | midnight in Cairo, and the patients registered since then |
+| `GET /dashboard/radiology` | `averageAnalysisSeconds` | average of the analyses completed today; `null` when there is none |
+
+### "Today" is the day in Cairo
+
+`todaySince`, `registeredToday`, `averageAnalysisSeconds`, the radiology `recentUploads` and
+`GET /visits?date=` now count days from midnight in `Africa/Cairo`. They counted UTC days before.
+
 ## Radiology can read the images it uploaded
 
 For the web developer. The patient app is not affected.

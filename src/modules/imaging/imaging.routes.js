@@ -7,9 +7,11 @@ export const imagingRequestRoutes = Router();
 imagingRequestRoutes.get('/', controller.list);
 imagingRequestRoutes.get('/:id', controller.getOne);
 imagingRequestRoutes.post('/:id/verify', controller.verify);
+imagingRequestRoutes.post('/:id/mismatch', controller.reportMismatch);
 imagingRequestRoutes.post('/:id/images', controller.upload);
 imagingRequestRoutes.get('/:id/analysis', controller.getAnalysis);
 imagingRequestRoutes.post('/:id/analysis/retry', controller.retryAnalysis);
+imagingRequestRoutes.post('/:id/analysis/escalate', controller.escalateAnalysis);
 
 // /api/images
 export const imageRoutes = Router();

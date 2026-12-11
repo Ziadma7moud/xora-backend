@@ -1,3 +1,6 @@
+// "Today" on every dashboard and list is today in this time zone.
+export const TIME_ZONE = 'Africa/Cairo';
+
 // AI suspicion (%) at or above which a visit becomes critical or urgent. Below urgent it is normal.
 export const PRIORITY_THRESHOLDS = Object.freeze({ critical: 70, urgent: 40 });
 

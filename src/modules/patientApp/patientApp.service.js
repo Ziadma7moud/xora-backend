@@ -135,7 +135,9 @@ export async function records(patient) {
 }
 
 export async function xrays(patient) {
-  return toXrayImages(await XrayImage.find({ patient: patient._id }).sort({ uploadedAt: -1, _id: -1 }));
+  const images = await XrayImage.find({ patient: patient._id }).sort({ uploadedAt: -1, _id: -1 });
+  // The technician's note is written for staff.
+  return (await toXrayImages(images)).map(({ technicianNote, ...image }) => image);
 }
 
 async function readStored(path, missing) {

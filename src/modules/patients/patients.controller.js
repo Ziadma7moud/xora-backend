@@ -1,4 +1,4 @@
-import { sendCreated, sendOk } from '../../utils/respond.js';
+import { sendCreated, sendFile, sendOk } from '../../utils/respond.js';
 import * as service from './patients.service.js';
 
 // Only these may come from the request body. nationalId is added at registration only.
@@ -38,6 +38,10 @@ export async function getOne(req, res) {
 export async function update(req, res) {
   const { nationalId } = req.body;
   sendOk(res, await service.update(req.params.id, editableFields(req.body), nationalId, req.auth.user));
+}
+
+export async function registrationForm(req, res) {
+  sendFile(res, await service.registrationForm(req.params.id));
 }
 
 export async function visits(req, res) {

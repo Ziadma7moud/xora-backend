@@ -17,9 +17,10 @@ export async function authenticate(req) {
   const isActive = isPatient ? account?.appActivated : account?.status === 'active';
   if (!isActive) throw ApiError.unauthorized(LOGIN_AGAIN);
 
-  // A password change logs out every older session. JWT times are in whole seconds.
-  const changedAt = Math.floor((account.passwordChangedAt?.getTime() ?? 0) / 1000);
-  if (payload.iat < changedAt) throw ApiError.unauthorized(LOGIN_AGAIN);
+  // A password change (or a deactivation) logs out every older session. JWT times are in whole
+  // seconds.
+  const endedAt = Math.max(account.passwordChangedAt?.getTime() ?? 0, account.sessionsEndedAt?.getTime() ?? 0);
+  if (payload.iat < Math.floor(endedAt / 1000)) throw ApiError.unauthorized(LOGIN_AGAIN);
 
   req.auth = isPatient
     ? { role: 'patient', patient: account, token: payload }

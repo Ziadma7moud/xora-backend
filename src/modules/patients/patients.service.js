@@ -5,6 +5,7 @@ import { ApiError } from '../../utils/ApiError.js';
 import { escapeRegex } from '../../utils/escapeRegex.js';
 import { paging } from '../../utils/pagination.js';
 import { nextPatientCode } from '../../utils/sequence.js';
+import { registrationPdf } from './patients.pdf.js';
 
 async function findPatient(id) {
   const patient = await Patient.findById(id);
@@ -37,6 +38,16 @@ export async function search(query) {
 }
 
 // A phone number may already be in use (a mother and her child), so it is never checked.
+export async function registrationForm(id) {
+  const patient = await Patient.findById(id);
+  if (!patient) throw ApiError.notFound('Patient not found');
+  return {
+    name: `registration-${patient.patientCode}.pdf`,
+    type: 'application/pdf',
+    content: await registrationPdf(patient),
+  };
+}
+
 export async function register(fields, user) {
   rejectFutureBirth(fields.dateOfBirth);
   const existing = await Patient.findOne({ nationalId: fields.nationalId });

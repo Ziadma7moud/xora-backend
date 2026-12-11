@@ -7,12 +7,12 @@ import { toVisit, toVisitSummaries } from '../../services/serializers.js';
 import { timelineEvent } from '../../services/visitChanges.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { paging } from '../../utils/pagination.js';
+import { dayOf, dayRange } from '../../utils/day.js';
 import { nextVisitCode } from '../../utils/sequence.js';
 import { clearAlerts } from '../imaging/alerts.service.js';
 import { notify } from '../notifications/notifications.service.js';
 import { orderQueue } from '../queue/queue.service.js';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 // A doctor can take a visit for the first exam, or for the review after the AI result.
 const WAITING_STATUSES = ['registered', 'waiting_doctor'];
@@ -27,14 +27,13 @@ function doctorFilter(assignedTo, user) {
   return assignedTo;
 }
 
-// "today" or YYYY-MM-DD. Days are in UTC, like every date of the API.
+// "today" or YYYY-MM-DD. Days are Cairo days.
 function dayFilter(date) {
-  const day = date === 'today' ? new Date().toISOString().slice(0, 10) : date;
-  const start = new Date(`${day}T00:00:00.000Z`);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(start.getTime())) {
+  const day = date === 'today' ? dayOf() : date;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(`${day}T00:00:00.000Z`))) {
     throw invalid('date', 'must be "today" or YYYY-MM-DD');
   }
-  return { $gte: start, $lt: new Date(start.getTime() + DAY_MS) };
+  return dayRange(day);
 }
 
 export async function list(query, user) {

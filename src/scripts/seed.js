@@ -4,7 +4,7 @@ import { connectDb, disconnectDb } from '../config/db.js';
 import { env } from '../config/env.js';
 import { DEFAULT_ROLES } from '../constants/roles.js';
 import { Department, DiagnosisCode, Medication, Patient, Role, Settings, User } from '../models/index.js';
-import { hashPassword } from '../utils/password.js';
+import { hashPassword, verifyPassword } from '../utils/password.js';
 import { nextPatientCode } from '../utils/sequence.js';
 
 const DEPARTMENTS = ['Emergency', 'Radiology', 'Reception', 'Administration'];
@@ -29,10 +29,10 @@ const MEDICATIONS = [
 ];
 
 const STAFF = [
-  { role: 'admin', name: 'Sara Hassan', email: 'sara.hassan@xora-hospital.eg', phone: '01012345671', department: 'Administration' },
-  { role: 'receptionist', name: 'Mona Fathy', email: 'mona.fathy@xora-hospital.eg', phone: '01012345672', department: 'Reception' },
-  { role: 'doctor', name: 'Dr. Karim Adel', email: 'karim.adel@xora-hospital.eg', phone: '01012345673', department: 'Emergency' },
-  { role: 'radiographer', name: 'Omar Nabil', email: 'omar.nabil@xora-hospital.eg', phone: '01012345674', department: 'Radiology' },
+  { role: 'admin', name: 'Sara Hassan', email: 'sara.hassan@xora-hospital.eg', phone: '01012345671', department: 'Administration', shift: 'Morning · 08:00–16:00' },
+  { role: 'receptionist', name: 'Mona Fathy', email: 'mona.fathy@xora-hospital.eg', phone: '01012345672', department: 'Reception', shift: 'Morning · 08:00–16:00' },
+  { role: 'doctor', name: 'Dr. Karim Adel', email: 'karim.adel@xora-hospital.eg', phone: '01012345673', department: 'Emergency', shift: 'Evening · 16:00–00:00' },
+  { role: 'radiographer', name: 'Omar Nabil', email: 'omar.nabil@xora-hospital.eg', phone: '01012345674', department: 'Radiology', shift: 'Morning · 08:00–16:00' },
 ];
 
 const PATIENT = {
@@ -75,7 +75,12 @@ async function seed() {
 
   for (const { department, ...person } of STAFF) {
     const user = (await User.findOne({ email: person.email })) ?? new User();
-    user.set({ ...person, department: departmentIds[department], status: 'active', passwordHash });
+    user.set({ ...person, department: departmentIds[department], status: 'active' });
+    // Only a real change of password moves passwordChangedAt (which also ends old sessions).
+    const stored = user.isNew ? null : (await User.findById(user._id).select('+passwordHash')).passwordHash;
+    if (!user.passwordChangedAt || !(await verifyPassword(env.seedPassword, stored))) {
+      user.set({ passwordHash, passwordChangedAt: new Date() });
+    }
     await user.save();
   }
 

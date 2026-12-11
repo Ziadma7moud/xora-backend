@@ -93,13 +93,14 @@ export async function getDetails(id) {
 }
 
 // The account starts as `invited`, until the person sets a password from the email.
-export async function create({ name, email, phone, role, departmentId }, admin) {
+export async function create({ name, email, phone, role, departmentId, shift }, admin) {
   const fields = {
     name: cleanName(name),
     email: email.trim().toLowerCase(),
     phone,
     role,
     department: (await findDepartment(departmentId))._id,
+    shift,
   };
   if (await User.exists({ email: fields.email })) throw emailTaken();
 
@@ -115,7 +116,7 @@ export async function create({ name, email, phone, role, departmentId }, admin) 
   return toUser(user);
 }
 
-export function update(id, { name, phone, role, departmentId }, admin) {
+export function update(id, { name, phone, role, departmentId, shift }, admin) {
   // One at a time, so two admins cannot demote each other at the same moment.
   return withLock('staff', async () => {
     const user = await findUser(id);
@@ -128,6 +129,7 @@ export function update(id, { name, phone, role, departmentId }, admin) {
     }
     if (name !== undefined) user.name = cleanName(name);
     if (phone !== undefined) user.phone = phone;
+    if (shift !== undefined) user.shift = shift.trim();
     if (departmentId !== undefined) user.department = (await findDepartment(departmentId))._id;
     if (!user.isModified()) return toUser(user);
 
@@ -152,7 +154,7 @@ export function setStatus(id, status, admin) {
       await keepAnAdmin(user);
       user.status = 'inactive';
       // Ends every session, also if the account is activated again later.
-      user.passwordChangedAt = new Date();
+      user.sessionsEndedAt = new Date();
       await user.save();
       await AuthToken.deleteMany({ kind: { $in: ['staff_invite', 'staff_reset'] }, subject: user._id });
       await releaseCases(user._id);

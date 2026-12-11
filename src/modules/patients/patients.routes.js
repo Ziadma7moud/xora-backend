@@ -7,4 +7,5 @@ patientRoutes.get('/', controller.search);
 patientRoutes.post('/', controller.register);
 patientRoutes.get('/:id', controller.getOne);
 patientRoutes.patch('/:id', controller.update);
+patientRoutes.get('/:id/registration-form', controller.registrationForm);
 patientRoutes.get('/:id/visits', controller.visits);

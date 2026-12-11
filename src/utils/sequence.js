@@ -14,6 +14,11 @@ export async function nextPatientCode() {
   return `PT-${String(await nextNumber('patient')).padStart(6, '0')}`;
 }
 
+// STF-0001, STF-0002, ...
+export async function nextStaffId() {
+  return `STF-${String(await nextNumber('staff')).padStart(4, '0')}`;
+}
+
 // ER-2026-00001, ... The number restarts every year.
 export async function nextVisitCode(now = new Date()) {
   const year = now.getUTCFullYear();

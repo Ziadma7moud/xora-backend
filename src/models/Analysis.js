@@ -31,6 +31,8 @@ const analysisSchema = baseSchema({
   startedAt: Date,
   completedAt: { type: Date, default: null },
   error: { type: String, default: null },
+  escalatedAt: { type: Date, default: null },
+  escalationReason: { type: String, default: null },
 });
 
 export const Analysis = model('Analysis', analysisSchema);

@@ -1,4 +1,5 @@
-// The report and prescription PDFs, built when the case is completed.
+// The report and prescription PDFs, built when the case is completed. The registration form
+// (patients.pdf.js) uses the same page.
 // Text may be Arabic, English or both. Amiri (assets/fonts) has the letters of both.
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -38,7 +39,7 @@ function write(pdf, text) {
 }
 
 // `sections` are [heading, text] pairs; a pair with no text is left out.
-function render(title, sections) {
+export function render(title, sections) {
   return new Promise((resolve, reject) => {
     const pdf = new PDFDocument({ size: 'A4', margin: 50 });
     const chunks = [];

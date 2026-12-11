@@ -44,6 +44,21 @@ Matches the front-end mock (`xora-dashboard/src/mocks/server/queueRules.ts`).
 - Fairness picks the longest-waiting `waiting_doctor` visit. If that one is critical, nothing changes.
 - Overdue: `QueueItem` has no field for it, so clients compare `dueAt` with `serverTime`. The back-end also sends one `visit_overdue` notification for a `waiting_doctor` or `called` visit past `dueAt`.
 
+## Days
+
+"Today" is the day in Cairo (`TIME_ZONE` in `src/constants/rules.js`). Use `dayOf`, `startOfDay` and `dayRange` from `src/utils/day.js`; never cut a day at UTC midnight. (The weekly statistics still use UTC weeks.)
+
+## Imaging hold and escalation
+
+- "Report mismatch" puts an imaging request on hold (`holdAt`, `holdReason`, `holdBy`) and sets it back to `pending`. Verifying the patient clears the hold. A held request raises no "not uploaded" alert.
+- "Escalate" marks a failed analysis (`escalatedAt`, `escalationReason`). A retry clears it.
+- Both are safe to repeat: the second call sends no second notification.
+
+## Staff accounts
+
+- `staffId` (`STF-0001`) is set by the User model on the first save. Staff made before it get one when the database connects.
+- `passwordChangedAt` changes only when a password is set. To end a person's sessions without that, set `sessionsEndedAt` (deactivation does).
+
 ## Team decisions
 
 1. **Shared phone.** Several patients may share one phone number (for example a mother and her child), so registration must never refuse a phone that is already used. After the OTP, the patient app lets the user pick which patient to open.
@@ -53,7 +68,7 @@ Matches the front-end mock (`xora-dashboard/src/mocks/server/queueRules.ts`).
 
 ## PDFs (Arabic and English)
 
-Patient names and free text may be Arabic, English or both.
+Patient names and free text may be Arabic, English or both. This covers the report, the prescription and the registration form (`patients.pdf.js`, which uses `render` from `clinical.pdf.js`).
 
 - The PDFs use the Amiri font in `assets/fonts/` (SIL OFL licence). Do not go back to the built-in pdfkit fonts: they have Latin letters only.
 - fontkit (inside pdfkit) joins the Arabic letters. `src/utils/bidiText.js` orders words on the line with `bidi-js`. No separate reshaping library is needed.
@@ -76,6 +91,7 @@ Each operation's `x-roles` in the contract decides who may call it. `src/middlew
 - `GET /visits/{id}` allows the admin (contract), so it strips the phone and everything medical for that role.
 - The admin role cannot be given a patient, imaging, analysis or clinical permission (409). Locked permissions cannot be removed (409).
 - Permissions are what the screens show. Access to endpoints comes only from `x-roles`.
+- The technician's note on an image is staff-only: the patient app strips it.
 - The activity log and notifications to admins name patients and visits by code only. Record important actions with `logActivity` (`src/services/activityLog.js`).
 
 ## Code conventions
@@ -105,4 +121,5 @@ Each operation's `x-roles` in the contract decides who may call it. `src/middlew
 - Step 5, admin: Arabic PDFs, the 13 admin endpoints, the activity log, radiology alerts. Done.
 - Step 6, patient app: the 21 `/patient/` endpoints besides auth, and picking a patient on a shared phone. Done.
 - The patient app module takes the patient from the token, never from the request, and filters every query by it.
+- Step 7, real screen data: registration form PDF, Cairo day, average analysis time, side and technician note, mismatch and escalate endpoints, staff ID, shift and password date. Done.
 - A change of visit status tells the patient: call `notifyPatient` (`src/services/patientNotifications.js`) after the save.

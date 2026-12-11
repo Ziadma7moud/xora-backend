@@ -10,7 +10,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { flagOverdueImaging } from '../src/modules/imaging/alerts.service.js';
 import { resumeAnalyses } from '../src/modules/imaging/analysis.service.js';
-import { ActivityLog, Analysis, ImagingRequest, Notification, Visit, XrayImage } from '../src/models/index.js';
+import { ActivityLog, Analysis, ImagingRequest, Notification, Patient, Visit, XrayImage } from '../src/models/index.js';
+import { signToken } from '../src/services/jwt.js';
 import { storage } from '../src/services/storage.js';
 
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
@@ -634,5 +635,200 @@ describe('radiology alerts', () => {
     const [alert] = await alerts();
     assert.equal(alert.title, 'Upload interrupted');
     assert.equal(alert.body, `wrist.jpg for ${patient.fullName} was not saved. Retry the upload.`);
+  });
+});
+
+// ---------- side and technician note ----------
+
+function uploadWith(id, view, fields) {
+  const body = new FormData();
+  body.set('image', new Blob([view === 'AP' ? JPEG : PNG]), `${view}.jpg`);
+  body.set('view', view);
+  for (const [key, value] of Object.entries(fields)) body.set(key, value);
+  return call('POST', `/imaging-requests/${id}/images`, { ...by('radiographer'), body });
+}
+
+describe('side and technician note of an upload', () => {
+  test('are saved and shown in the doctor’s case', async () => {
+    const { visit, request } = await verified();
+    const note = 'لا يستطيع فرد المعصم · splint kept on';
+    const ap = assertOk(await uploadWith(request.id, 'AP', { side: 'right', technicianNote: `  ${note} ` }), 201);
+    assert.equal(ap.side, 'right');
+    assert.equal(ap.technicianNote, note);
+
+    const { images, imagingRequests } = assertOk(await call('GET', `/visits/${visit.id}/case`, by('doctor')));
+    assert.equal(images[0].side, 'right');
+    assert.equal(images[0].technicianNote, note);
+    // The doctor's order is not rewritten.
+    assert.equal(imagingRequests[0].side, 'left');
+  });
+
+  test('are optional', async () => {
+    const { request } = await verified();
+    const image = assertOk(await uploadWith(request.id, 'AP', { technicianNote: '   ' }), 201);
+    assert.equal(image.side, undefined);
+    assert.equal(image.technicianNote, undefined);
+  });
+
+  test('are checked', async () => {
+    const { request } = await verified();
+    assertInvalid(await uploadWith(request.id, 'AP', { side: 'upper' }));
+    assertInvalid(await uploadWith(request.id, 'AP', { technicianNote: 'x'.repeat(501) }));
+    assert.equal(await XrayImage.countDocuments(), 0);
+  });
+
+  test('the note is not sent to the patient app', async () => {
+    const { patient, request } = await verified();
+    assertOk(await uploadWith(request.id, 'AP', { side: 'left', technicianNote: 'Staff only' }), 201);
+    await Patient.updateOne({ _id: patient._id }, { appActivated: true });
+    const token = signToken(patient.id, 'patient');
+    const [image] = assertOk(await call('GET', '/patient/xrays', { token }));
+    assert.equal(image.side, 'left');
+    assert.equal('technicianNote' in image, false);
+  });
+});
+
+// ---------- report mismatch ----------
+
+const REASON = 'Wristband PT-009999 does not match this request';
+const mismatch = (id, body = { reason: REASON }, who = 'radiographer') =>
+  call('POST', `/imaging-requests/${id}/mismatch`, { ...by(who), body });
+
+const reportsTo = (role) =>
+  Notification.find({ user: as[role].user._id, title: 'Identity mismatch reported' });
+
+describe('POST /imaging-requests/{id}/mismatch', () => {
+  test('puts the request on hold, tells reception and the doctor, and logs it', async () => {
+    const { patient, visit, request } = await ordered();
+    const held = assertOk(await mismatch(request.id));
+    assert.equal(held.status, 'pending');
+    assert.equal(held.hold.reason, REASON);
+    assert.equal(held.hold.reportedBy, as.radiographer.user.name);
+
+    const [toReception] = await reportsTo('receptionist');
+    assert.equal(toReception.type, 'system');
+    assert.equal(toReception.link, `/visits/${visit.id}`);
+    assert.match(toReception.body, new RegExp(`${patient.fullName}.*${REASON}`));
+    const [toDoctor] = await reportsTo('doctor');
+    assert.equal(toDoctor.link, `/cases/${visit.id}`);
+
+    const entry = await ActivityLog.findOne({ action: `Reported an identity mismatch on visit ${visit.visitCode}` });
+    assert.ok(entry);
+    assert.ok(!entry.action.includes(patient.fullName));
+  });
+
+  test('stops the upload until the patient is verified again', async () => {
+    const made = await verified();
+    const held = assertOk(await mismatch(made.request.id));
+    assert.equal(held.status, 'pending');
+    assert.equal(held.verifiedAt, null);
+    assertError(await upload(made.request.id, 'AP'), 409, 'CONFLICT');
+
+    const cleared = assertOk(await verify(made.request.id, identity(made)));
+    assert.equal(cleared.status, 'verified');
+    assert.equal(cleared.hold, null);
+    assertOk(await upload(made.request.id, 'AP'), 201);
+  });
+
+  test('a second report changes nothing', async () => {
+    const { request } = await ordered();
+    assertOk(await mismatch(request.id));
+    assert.equal(assertOk(await mismatch(request.id, { reason: 'Another reason' })).hold.reason, REASON);
+    assert.equal((await reportsTo('receptionist')).length, 1);
+  });
+
+  test('a held request raises no overdue alert', async () => {
+    const { request } = await ordered();
+    assertOk(await mismatch(request.id));
+    await ImagingRequest.updateOne({ _id: request.id }, { requestedAt: new Date(Date.now() - 3_600_000) });
+    await flagOverdueImaging();
+    assert.equal(await Notification.countDocuments({ title: 'Imaging request overdue' }), 0);
+  });
+
+  test('is refused once the X-ray is uploaded, and for a closed visit', async () => {
+    const { request } = await analyzed();
+    assertError(await mismatch(request.id), 409, 'CONFLICT');
+    const other = await ordered();
+    await Visit.updateOne({ _id: other.visit.id }, { status: 'cancelled' });
+    assertError(await mismatch(other.request.id), 409, 'CONFLICT');
+  });
+
+  test('needs a reason, a known request and the radiographer', async () => {
+    const { request } = await ordered();
+    assertInvalid(await mismatch(request.id, {}));
+    assertInvalid(await mismatch(request.id, { reason: '   ' }));
+    assertInvalid(await mismatch(request.id, { reason: 'x'.repeat(501) }));
+    assertError(await mismatch(UNKNOWN_ID), 404, 'NOT_FOUND');
+    for (const who of ['receptionist', 'doctor', 'admin', 'patient']) {
+      assertForbidden(await mismatch(request.id, { reason: REASON }, who));
+    }
+  });
+});
+
+// ---------- escalate ----------
+
+const escalate = (id, body = { reason: 'The AI analysis failed 2 times' }, who = 'radiographer') =>
+  call('POST', `/imaging-requests/${id}/analysis/escalate`, { ...by(who), body });
+
+async function failedAnalysis() {
+  ai.reply = () => ({ status: 500, body: {} });
+  const made = await verified();
+  await uploadBoth(made.request.id);
+  assert.equal((await settled(made.request.id)).status, 'failed');
+  return made;
+}
+
+const escalationsTo = (role) => Notification.find({ user: as[role].user._id, title: 'AI analysis escalated' });
+
+describe('POST /imaging-requests/{id}/analysis/escalate', () => {
+  test('tells the requesting doctor and the admin, and logs it', async () => {
+    const { patient, visit, request } = await failedAnalysis();
+    const escalated = assertOk(await escalate(request.id));
+    assert.ok(escalated.escalatedAt);
+    assert.equal(escalated.escalationReason, 'The AI analysis failed 2 times');
+    assert.equal(assertOk(await getAnalysis(request.id)).escalatedAt, escalated.escalatedAt);
+
+    const [toDoctor] = await escalationsTo('doctor');
+    assert.equal(toDoctor.type, 'analysis_failed');
+    assert.equal(toDoctor.link, `/cases/${visit.id}`);
+    assert.ok(toDoctor.body.includes(patient.fullName));
+    // The admin sees the visit code and the reason, never the patient.
+    const [toAdmin] = await escalationsTo('admin');
+    assert.ok(toAdmin.body.includes(visit.visitCode));
+    assert.ok(toAdmin.body.includes('failed 2 times'));
+    assert.ok(!toAdmin.body.includes(patient.fullName));
+
+    assert.ok(await ActivityLog.exists({ action: `Escalated the failed AI analysis of visit ${visit.visitCode}` }));
+  });
+
+  test('a second escalation changes nothing', async () => {
+    const { request } = await failedAnalysis();
+    const first = assertOk(await escalate(request.id));
+    const second = assertOk(await escalate(request.id, { reason: 'Again' }));
+    assert.equal(second.escalatedAt, first.escalatedAt);
+    assert.equal((await escalationsTo('admin')).length, 1);
+  });
+
+  test('a retry clears it', async () => {
+    const { request } = await failedAnalysis();
+    assertOk(await escalate(request.id));
+    ai.reply = answer(10);
+    assert.equal(assertOk(await retry(request.id)).escalatedAt, null);
+    assert.equal((await settled(request.id)).escalatedAt, null);
+  });
+
+  test('only a failed analysis can be escalated', async () => {
+    const { request } = await analyzed();
+    assertError(await escalate(request.id), 409, 'CONFLICT');
+  });
+
+  test('needs a reason, an analysis and the radiographer', async () => {
+    const { request } = await failedAnalysis();
+    assertInvalid(await escalate(request.id, {}));
+    assertInvalid(await escalate(request.id, { reason: '  ' }));
+    assertError(await escalate(UNKNOWN_ID), 404, 'NOT_FOUND');
+    for (const who of ['receptionist', 'doctor', 'admin', 'patient']) {
+      assertForbidden(await escalate(request.id, { reason: 'x' }, who));
+    }
   });
 });

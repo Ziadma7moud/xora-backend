@@ -136,8 +136,54 @@ export function verify(id, input, user) {
     ) {
       throw ApiError.conflict('The details do not match this request');
     }
-    request.set({ status: 'verified', verifiedBy: user._id, verifiedAt: new Date() });
+    // The details match now, so a reported mismatch is resolved.
+    request.set({
+      status: 'verified',
+      verifiedBy: user._id,
+      verifiedAt: new Date(),
+      holdReason: null,
+      holdAt: null,
+      holdBy: null,
+    });
     await request.save();
+    return toData(request);
+  });
+}
+
+// The patient in front of the radiographer is not the one on the request. It waits, unverified,
+// until the record is sorted out and verify succeeds.
+export function reportMismatch(id, reason, user) {
+  const why = reason.trim();
+  if (!why) throw invalid('reason', 'required');
+  return withLock(id, async () => {
+    const request = await findRequest(id);
+    if (!['pending', 'verified'].includes(request.status)) {
+      throw ApiError.conflict('The X-ray is already uploaded');
+    }
+    const visit = await findOpenVisit(request.visitId);
+    if (request.holdAt) return toData(request);
+
+    request.set({
+      status: 'pending',
+      verifiedBy: null,
+      verifiedAt: null,
+      holdReason: why,
+      holdAt: new Date(),
+      holdBy: user._id,
+    });
+    await request.save();
+
+    const patient = await Patient.findById(request.patient);
+    const message = {
+      type: 'system',
+      title: 'Identity mismatch reported',
+      body: `${patient.fullName} · ${visit.visitCode}: radiology paused the imaging request. Reason: ${why}`,
+    };
+    const receptionists = await User.distinct('_id', { role: 'receptionist', status: 'active' });
+    await notify(receptionists, { ...message, link: `/visits/${visit.id}` });
+    await notify([request.requestedBy], { ...message, link: `/cases/${visit.id}` });
+    // No reason here: it is free text, and the admin reads this log.
+    await logActivity(user, 'imaging', `Reported an identity mismatch on visit ${visit.visitCode}`);
     return toData(request);
   });
 }
@@ -165,7 +211,7 @@ function storageKey(request, visitCode, view, extension) {
   return `xrays/${visitCode}/${name}_${randomBytes(4).toString('hex')}.${extension}`;
 }
 
-export function upload(id, file, view, user) {
+export function upload(id, file, { view, side, technicianNote }, user) {
   return withLock(id, async () => {
     const request = await findRequest(id);
     const visit = await findOpenVisit(request.visitId);
@@ -211,6 +257,8 @@ export function upload(id, file, view, user) {
         mimeType: type.mimeType,
         sizeBytes: file.size,
         uploadedBy: user._id,
+        side,
+        technicianNote: technicianNote?.trim() || undefined,
       });
       if (old) await storage.remove(keyOf(old.fileUrl));
     } catch (err) {

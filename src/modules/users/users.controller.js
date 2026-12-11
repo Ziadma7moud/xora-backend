@@ -7,8 +7,8 @@ export async function list(req, res) {
 }
 
 export async function create(req, res) {
-  const { name, email, phone, role, departmentId } = req.body;
-  sendCreated(res, await service.create({ name, email, phone, role, departmentId }, req.auth.user));
+  const { name, email, phone, role, departmentId, shift } = req.body;
+  sendCreated(res, await service.create({ name, email, phone, role, departmentId, shift }, req.auth.user));
 }
 
 export async function getOne(req, res) {
@@ -16,8 +16,8 @@ export async function getOne(req, res) {
 }
 
 export async function update(req, res) {
-  const { name, phone, role, departmentId } = req.body;
-  sendOk(res, await service.update(req.params.id, { name, phone, role, departmentId }, req.auth.user));
+  const { name, phone, role, departmentId, shift } = req.body;
+  sendOk(res, await service.update(req.params.id, { name, phone, role, departmentId, shift }, req.auth.user));
 }
 
 export async function setStatus(req, res) {

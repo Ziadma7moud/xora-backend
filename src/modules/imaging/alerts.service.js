@@ -35,6 +35,7 @@ export async function flagOverdueImaging(now = new Date()) {
     status: { $in: ['pending', 'verified'] },
     requestedAt: { $lte: new Date(now.getTime() - IMAGING_OVERDUE_MINUTES * 60_000) },
     overdueAt: null,
+    holdAt: null, // on hold: radiology is waiting for the record to be fixed
     visitId: { $nin: closed },
   }).populate(['patient', 'visitId']);
   if (!late.length) return;

@@ -611,6 +611,19 @@ paths:
                     properties:
                       data: { $ref: '#/components/schemas/Patient' }
         '400': { $ref: '#/components/responses/ValidationError' }
+  /patients/{id}/registration-form:
+    get:
+      tags: [Patients]
+      summary: Registration form as a PDF
+      x-roles: [receptionist]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200':
+          description: PDF
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/NotFound' }
   /patients/{id}/visits:
     get:
       tags: [Patients]
@@ -893,6 +906,36 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /imaging-requests/{id}/mismatch:
+    post:
+      tags: [Imaging]
+      summary: Report an identity mismatch and put the request on hold
+      description: Allowed before the X-ray is fully uploaded. The request goes back to `pending`, and reception and the requesting doctor are notified. A successful verify lifts the hold. Reporting a request that is already on hold changes nothing.
+      x-roles: [radiographer]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 500, description: 'Why the patient does not match', example: 'Wristband PT-004128 does not match PT-004182' }
+      responses:
+        '200':
+          description: On hold
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ImagingRequest' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /imaging-requests/{id}/images:
     post:
       tags: [Imaging]
@@ -910,6 +953,8 @@ paths:
               properties:
                 image: { type: string, format: binary }
                 view: { $ref: '#/components/schemas/View' }
+                side: { $ref: '#/components/schemas/Side' }
+                technicianNote: { type: string, maxLength: 500, example: Patient could not fully extend the wrist. }
       responses:
         '201':
           description: Image saved
@@ -956,6 +1001,36 @@ paths:
                   - type: object
                     properties:
                       data: { $ref: '#/components/schemas/Analysis' }
+  /imaging-requests/{id}/analysis/escalate:
+    post:
+      tags: [Imaging]
+      summary: Escalate a failed analysis to the requesting doctor and the admin
+      description: Escalating twice changes nothing. A retry or a new upload clears the escalation.
+      x-roles: [radiographer]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 500, description: 'Sent to the admin too, so it must not name the patient', example: 'The AI analysis failed 2 times' }
+      responses:
+        '200':
+          description: Escalated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Analysis' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /images/{id}:
     parameters: [ { $ref: '#/components/parameters/Id' } ]
     patch:
@@ -1194,6 +1269,8 @@ paths:
                             type: array
                             items: { $ref: '#/components/schemas/PatientSummary' }
                           queueCounts: { $ref: '#/components/schemas/QueueCounts' }
+                          todaySince: { type: string, format: date-time, description: 'Start of today in Africa/Cairo', example: '2026-12-10T22:00:00.000Z' }
+                          registeredToday: { type: integer, description: Patients registered since todaySince, example: 12 }
   /dashboard/radiology:
     get:
       tags: [Dashboards]
@@ -1221,6 +1298,11 @@ paths:
                           alerts:
                             type: array
                             items: { $ref: '#/components/schemas/Notification' }
+                          averageAnalysisSeconds:
+                            type: integer
+                            nullable: true
+                            description: Average time of the AI analyses completed today (Africa/Cairo); null when there is none
+                            example: 120
   /dashboard/doctor:
     get:
       tags: [Dashboards]
@@ -1959,6 +2041,9 @@ components:
           items: { $ref: '#/components/schemas/Permission' }
         lastActiveAt: { type: string, format: date-time }
         createdAt: { type: string, format: date-time }
+        staffId: { type: string, readOnly: true, example: STF-0001 }
+        shift: { type: string, example: 'Morning · 08:00–16:00' }
+        passwordChangedAt: { type: string, format: date-time, readOnly: true }
     UserInput:
       type: object
       required: [name, email, role, departmentId]
@@ -1968,6 +2053,7 @@ components:
         phone: { $ref: '#/components/schemas/EgyptPhone' }
         role: { $ref: '#/components/schemas/StaffRole' }
         departmentId: { type: string }
+        shift: { type: string, maxLength: 60, example: 'Morning · 08:00–16:00' }
     UserUpdate:
       type: object
       properties:
@@ -1975,6 +2061,7 @@ components:
         phone: { $ref: '#/components/schemas/EgyptPhone' }
         role: { $ref: '#/components/schemas/StaffRole' }
         departmentId: { type: string }
+        shift: { type: string, maxLength: 60, description: An empty string removes it }
     RoleInfo:
       type: object
       properties:
@@ -2279,6 +2366,14 @@ components:
               type: array
               items: { $ref: '#/components/schemas/View' }
             analysisStatus: { $ref: '#/components/schemas/AnalysisStatus' }
+            hold:
+              type: object
+              nullable: true
+              description: Set while an identity mismatch is being resolved
+              properties:
+                reason: { type: string }
+                reportedAt: { type: string, format: date-time }
+                reportedBy: { type: string, example: Omar Nabil }
     XrayImage:
       type: object
       properties:
@@ -2291,6 +2386,8 @@ components:
         uploadedBy: { type: string, example: Omar Nabil }
         uploadedAt: { type: string, format: date-time }
         reviewedByDoctor: { type: boolean }
+        side: { $ref: '#/components/schemas/Side' }
+        technicianNote: { type: string, description: Staff only; not sent to the patient app }
     Box:
       type: object
       description: Fractions of the image width and height (0-1)
@@ -2318,6 +2415,8 @@ components:
         startedAt: { type: string, format: date-time }
         completedAt: { type: string, format: date-time, nullable: true }
         error: { type: string, nullable: true }
+        escalatedAt: { type: string, format: date-time, nullable: true }
+        escalationReason: { type: string, nullable: true }
 
     # -- clinical --
     DiagnosisCode:
