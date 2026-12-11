@@ -33,12 +33,6 @@ const patientSchema = baseSchema({
   },
 });
 
-// Patients log in with their phone, so only one activated account may use a number.
-patientSchema.index(
-  { phone: 1 },
-  { name: 'one_app_account_per_phone', unique: true, partialFilterExpression: { appActivated: true } },
-);
-
 patientSchema.virtual('age').get(function age() {
   if (!this.dateOfBirth) return undefined;
   const [year, month, day] = this.dateOfBirth.split('-').map(Number);

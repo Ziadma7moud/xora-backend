@@ -153,11 +153,11 @@ describe('PATCH /patients/{id}', () => {
     assertOk(await edit(patient.id, { nationalId: patient.nationalId }));
   });
 
-  test('allows a shared phone, but not a second active app account on it', async () => {
+  test('allows a shared phone, also between two active app accounts', async () => {
     const inactive = await makePatient();
     assertOk(await edit(inactive.id, { phone: as.patient.patient.phone }));
     const active = await makePatient({ appActivated: true });
-    assertError(await edit(active.id, { phone: as.patient.patient.phone }), 409, 'CONFLICT');
+    assertOk(await edit(active.id, { phone: as.patient.patient.phone }));
   });
 
   test('rejects wrong fields', async () => {

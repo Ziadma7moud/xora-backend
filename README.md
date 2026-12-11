@@ -72,6 +72,13 @@ All paths start with `/api`.
 | --- | --- | --- |
 | Staff auth | `POST /auth/login`, `/auth/logout`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/accept-invite` | public; logout: all staff |
 | Patient auth | `POST /patient/auth/activate/start`, `/activate/verify`, `/activate/complete`, `/login`, `/forgot-password`, `/reset-password` | public |
+| Patient app | `GET /patient/home`, `/patient/visits/active`, `/patient/visits`, `/patient/visits/{id}` | patient |
+| | `GET /patient/records`, `/patient/xrays`, `/patient/xrays/{id}/file` | patient |
+| | `GET /patient/reports`, `/patient/reports/{id}`, `/patient/reports/{id}/pdf` | patient |
+| | `GET /patient/prescriptions`, `/patient/prescriptions/{id}`, `/patient/prescriptions/{id}/pdf` | patient |
+| | `GET /patient/notifications`, `PATCH /patient/notifications/{id}/read` | patient |
+| | `GET /patient/me`, `PATCH /patient/me`, `PATCH /patient/me/password` | patient |
+| | `GET` and `PATCH /patient/me/notification-settings`, `POST /patient/support` | patient |
 | Me | `GET /me`, `PATCH /me`, `PATCH /me/password` | all staff |
 | Notifications | `GET /notifications`, `PATCH /notifications/{id}/read`, `PATCH /notifications/read-all` | all staff |
 | Patients | `GET /patients`, `POST /patients` | receptionist, doctor (register: receptionist only) |
@@ -100,14 +107,19 @@ All paths start with `/api`.
 | Activity, stats | `GET /activity-logs`, `GET /stats` | admin |
 | Settings | `GET /settings`, `PATCH /settings` | admin |
 
-The patient app endpoints (except its auth) are not built yet and answer 404 `NOT_FOUND`.
-
 Good to know:
 
 - There is no separate "confirm visit" call: `POST /visits` puts the patient in the doctor queue.
 - `GET /visits?date=` takes `today` or `YYYY-MM-DD`. Days are in UTC.
 - Encode query values (`encodeURIComponent`). A raw reserved character such as `,` or `:` in `search` answers 400.
 - Open questions about the contract are in [docs/CONTRACT_GAPS.md](docs/CONTRACT_GAPS.md).
+
+## The patient app
+
+- A patient sees only their own data. Anybody else's visit, image or document answers 404.
+- Reports and prescriptions appear after the doctor completes the visit.
+- The PDF and image file endpoints need the `Authorization` header.
+- Several patients may share one phone number. The app then asks which one to open: see [docs/CONTRACT_CHANGES.md](docs/CONTRACT_CHANGES.md).
 
 ## The admin
 

@@ -13,6 +13,7 @@ const authTokenSchema = new Schema({
   kind: { type: String, enum: AUTH_TOKEN_KINDS, required: true },
   subject: { type: Schema.Types.ObjectId, required: true }, // a User or a Patient
   hash: { type: String, required: true, index: true },
+  phone: String, // patient_activation only
   attempts: { type: Number, default: 0 },
   issuedAt: { type: Date, required: true },
   expiresAt: { type: Date, required: true },

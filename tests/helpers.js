@@ -51,6 +51,9 @@ export async function call(method, path, { token, body } = {}) {
   return { status: res.status, body: text ? JSON.parse(text) : null };
 }
 
+// For the endpoints that answer with a file instead of JSON.
+export const download = (path, token) => fetch(baseUrl + path, { headers: { authorization: `Bearer ${token}` } });
+
 // For uploaded files, which are outside /api. File links point at PUBLIC_BASE_URL, so the
 // same path is fetched from the test server.
 export function fetchFile(url) {

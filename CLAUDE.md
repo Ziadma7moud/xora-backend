@@ -47,8 +47,8 @@ Matches the front-end mock (`xora-dashboard/src/mocks/server/queueRules.ts`).
 ## Team decisions
 
 1. **Shared phone.** Several patients may share one phone number (for example a mother and her child), so registration must never refuse a phone that is already used. After the OTP, the patient app lets the user pick which patient to open.
-   - **Picking is blocked by the contract.** No response lists the patients of a phone, and no request says which patient was picked. Do not add undocumented fields. Wait until the team changes `openapi.yaml`.
-   - Until then, only one app account per phone can be active. Activating a shared phone returns 409 `CONFLICT`, so nobody opens the wrong medical file.
+   - The contract has `patients` and `patientId` for this (`docs/CONTRACT_CHANGES.md`).
+   - One password per phone: activation, reset and change set it for every activated patient of that phone.
 2. **Admin two-step login is postponed.** `security.adminTwoStep` stays in the Settings model, always `false`, and there is no two-step endpoint. `GET /settings` returns `false`, and `PATCH /settings` ignores any other value.
 
 ## PDFs (Arabic and English)
@@ -103,4 +103,5 @@ Each operation's `x-roles` in the contract decides who may call it. `src/middlew
 - Step 3, imaging: all 11 imaging endpoints, AI call in the background, local file storage (`src/services/storage.js`). Done.
 - Step 4, doctor: the 7 clinical endpoints (completion builds PDFs with `pdfkit`), assign, start-review, the radiology, doctor and admin dashboards, overdue notifications. Done.
 - Step 5, admin: Arabic PDFs, the 13 admin endpoints, the activity log, radiology alerts. Done.
-- Not built: the patient app endpoints except auth. Calls return 404 `NOT_FOUND`.
+- Step 6, patient app: the 21 `/patient/` endpoints besides auth, and picking a patient on a shared phone. Done.
+- The patient app module takes the patient from the token, never from the request, and filters every query by it.

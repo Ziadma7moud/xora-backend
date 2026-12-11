@@ -68,16 +68,7 @@ export async function update(id, changes, nationalId, user) {
   }
   rejectFutureBirth(changes.dateOfBirth);
   patient.set(changes);
-
-  try {
-    await patient.save();
-  } catch (err) {
-    // Only possible for an active app account: patients log in with their phone.
-    if (err.code === 11000 && err.keyPattern?.phone) {
-      throw ApiError.conflict('Another patient app account already uses this phone number');
-    }
-    throw err;
-  }
+  await patient.save();
   await logActivity(user, 'patients', `Edited patient ${patient.patientCode}`);
   return toPatient(patient);
 }

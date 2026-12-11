@@ -15,20 +15,26 @@ export const LINK_TTL = Object.freeze({
 
 const hashSecret = (secret) => createHmac('sha256', env.jwtSecret).update(secret).digest('hex');
 
-async function store(kind, subject, hash, ttl) {
+async function store(kind, subject, hash, ttl, phone) {
   const now = Date.now();
   await AuthToken.updateOne(
     { kind, subject },
-    { hash, attempts: 0, issuedAt: new Date(now), expiresAt: new Date(now + ttl) },
+    { hash, phone, attempts: 0, issuedAt: new Date(now), expiresAt: new Date(now + ttl) },
     { upsert: true },
   );
 }
 
 // A long random token, for email links and the activation step.
-export async function issueLinkToken(kind, subject) {
+// `phone` ties the activation step to the number that received the code.
+export async function issueLinkToken(kind, subject, { phone } = {}) {
   const token = randomBytes(32).toString('base64url');
-  await store(kind, subject, hashSecret(`${kind}:${token}`), LINK_TTL[kind]);
+  await store(kind, subject, hashSecret(`${kind}:${token}`), LINK_TTL[kind], phone);
   return token;
+}
+
+// Looks at a token without using it up.
+export function findLinkToken(kind, token) {
+  return AuthToken.findOne({ kind, hash: hashSecret(`${kind}:${token}`), expiresAt: { $gt: new Date() } });
 }
 
 // Returns the account id, or null. The token works once.

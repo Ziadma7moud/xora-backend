@@ -1323,6 +1323,10 @@ paths:
                         type: object
                         properties:
                           activationToken: { type: string }
+                          patients:
+                            type: array
+                            description: Patients on this phone who can be activated. If there is more than one, the user picks one.
+                            items: { $ref: '#/components/schemas/PatientChoice' }
         '400': { $ref: '#/components/responses/ValidationError' }
   /patient/auth/activate/complete:
     post:
@@ -1340,6 +1344,7 @@ paths:
               properties:
                 activationToken: { type: string }
                 password: { $ref: '#/components/schemas/Password' }
+                patientId: { type: string, description: The picked patient. Required when activate/verify returned more than one. }
       responses:
         '200':
           description: Logged in
@@ -1355,6 +1360,7 @@ paths:
     post:
       tags: [Patient app]
       summary: Patient login with phone and password
+      description: If several patients share the phone and patientId is not sent, data holds only "patients" (no token). Send the request again with the picked patientId.
       security: []
       x-roles: [public]
       requestBody:
@@ -1367,6 +1373,7 @@ paths:
               properties:
                 phone: { $ref: '#/components/schemas/EgyptPhone' }
                 password: { type: string }
+                patientId: { type: string, description: 'The patient to open, when several share the phone.' }
       responses:
         '200':
           description: Logged in
@@ -1925,6 +1932,16 @@ components:
       properties:
         token: { type: string }
         patient: { $ref: '#/components/schemas/Patient' }
+        patients:
+          type: array
+          description: Sent instead of token and patient when the user must pick a patient.
+          items: { $ref: '#/components/schemas/PatientChoice' }
+    PatientChoice:
+      type: object
+      required: [id, fullName]
+      properties:
+        id: { type: string }
+        fullName: { type: string, example: Mona Adel }
 
     # -- staff --
     User:

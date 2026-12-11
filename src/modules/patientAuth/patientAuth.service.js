@@ -1,76 +1,111 @@
+// Several patients may share one phone number (a mother and her child). The SMS code proves who
+// holds the phone, then the user picks the patient. One password opens every patient of a phone.
 import { Patient } from '../../models/index.js';
-import { issueLinkToken, issueOtp, useLinkToken, useOtp } from '../../services/authTokens.js';
+import { findLinkToken, issueLinkToken, issueOtp, useLinkToken, useOtp } from '../../services/authTokens.js';
 import { signToken } from '../../services/jwt.js';
 import { sendSms } from '../../services/mailer.js';
 import { toPatient } from '../../services/serializers.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { hashPassword, verifyPassword } from '../../utils/password.js';
 
-const findActivated = (phone) => Patient.findOne({ phone, appActivated: true });
+// Oldest first, so a code is always stored under the same patient of the phone.
+const onPhone = (phone, appActivated) => Patient.find({ phone, appActivated }).sort({ createdAt: 1, _id: 1 });
+
+// Contract schema: PatientChoice
+const toChoice = ({ id, fullName }) => ({ id, fullName });
 
 const wrongOtp = () => ApiError.validation('The code is wrong or has expired', { otp: 'wrong or expired' });
+
+const startAgain = () =>
+  ApiError.validation('Please start the activation again', { activationToken: 'invalid or expired' });
 
 async function startSession(patient) {
   return { token: signToken(patient.id, 'patient'), patient: await toPatient(patient) };
 }
 
-function setPassword(patient, passwordHash) {
-  patient.passwordHash = passwordHash;
-  patient.passwordChangedAt = new Date();
+// A new password logs out every older session of the phone.
+async function setPhonePassword(phone, passwordHash) {
+  await Patient.updateMany({ phone, appActivated: true }, { passwordHash, passwordChangedAt: new Date() });
 }
 
 export async function startActivation(phone) {
-  const patients = await Patient.find({ phone });
-  if (patients.length === 0) throw ApiError.notFound('No patient is registered with this phone number');
-  if (patients.some((p) => p.appActivated)) throw ApiError.conflict('This account is already active. Please log in');
-  // Guessing between family members could open the wrong medical file.
-  if (patients.length > 1) {
-    throw ApiError.conflict('Several patients share this phone number. Please ask the reception desk');
+  const [first] = await onPhone(phone, false);
+  if (!first) {
+    if (await Patient.exists({ phone })) throw ApiError.conflict('This account is already active. Please log in');
+    throw ApiError.notFound('No patient is registered with this phone number');
   }
-
-  const otp = await issueOtp('patient_activation_otp', patients[0]._id);
+  const otp = await issueOtp('patient_activation_otp', first._id);
   if (!otp) throw ApiError.conflict('Please wait 60 seconds before asking for a new code');
   await sendSms(phone, `Your Xora activation code is ${otp}`);
 }
 
 export async function verifyActivation(phone, otp) {
-  const patients = await Patient.find({ phone, appActivated: false });
-  if (patients.length !== 1) throw wrongOtp();
-  const [patient] = patients;
-  if (!(await useOtp('patient_activation_otp', patient._id, otp))) throw wrongOtp();
-  return issueLinkToken('patient_activation', patient._id);
+  const waiting = await onPhone(phone, false);
+  if (!waiting.length || !(await useOtp('patient_activation_otp', waiting[0]._id, otp))) throw wrongOtp();
+  return {
+    activationToken: await issueLinkToken('patient_activation', waiting[0]._id, { phone }),
+    patients: waiting.map(toChoice),
+  };
 }
 
-export async function completeActivation(activationToken, password) {
-  const patientId = await useLinkToken('patient_activation', activationToken);
-  const patient = patientId && (await Patient.findOne({ _id: patientId, appActivated: false }));
-  if (!patient) {
-    throw ApiError.validation('Please start the activation again', { activationToken: 'invalid or expired' });
+// `patientId` may be left out when only one patient of the phone is waiting.
+function pick(patients, patientId) {
+  if (!patientId) {
+    if (patients.length === 1) return patients[0];
+    throw ApiError.validation('Choose which patient to open', { patientId: 'required' });
   }
-  setPassword(patient, await hashPassword(password));
+  const chosen = patients.find((p) => p.id === patientId);
+  if (!chosen) {
+    throw ApiError.validation('Choose a patient of this phone number', { patientId: 'is not on this phone number' });
+  }
+  return chosen;
+}
+
+export async function completeActivation(activationToken, password, patientId) {
+  const found = await findLinkToken('patient_activation', activationToken);
+  if (!found?.phone) throw startAgain();
+  const waiting = await onPhone(found.phone, false);
+  if (!waiting.length) throw startAgain();
+
+  // A wrong choice leaves the token usable, so the user can pick again.
+  const patient = pick(waiting, patientId);
+  if (!(await useLinkToken('patient_activation', activationToken))) throw startAgain();
+
   patient.appActivated = true;
   await patient.save();
-  return startSession(patient);
+  await setPhonePassword(found.phone, await hashPassword(password));
+  return startSession(await Patient.findById(patient._id));
 }
 
-export async function login(phone, password) {
-  const patient = await findActivated(phone).select('+passwordHash');
-  if (!(await verifyPassword(password, patient?.passwordHash))) {
-    throw ApiError.unauthorized('Invalid phone number or password');
+// The activated patients of this phone that the password opens.
+async function openedBy(phone, password) {
+  const accounts = await onPhone(phone, true).select('+passwordHash');
+  // Family members share one hash, so it is checked once. No account still costs one check.
+  const hashes = [...new Set(accounts.map((a) => a.passwordHash))];
+  const right = new Set();
+  for (const hash of hashes.length ? hashes : [undefined]) {
+    if (await verifyPassword(password, hash)) right.add(hash);
   }
-  return startSession(patient);
+  return accounts.filter((a) => right.has(a.passwordHash));
+}
+
+export async function login(phone, password, patientId) {
+  const opened = await openedBy(phone, password);
+  const matching = patientId ? opened.filter((p) => p.id === patientId) : opened;
+  if (!matching.length) throw ApiError.unauthorized('Invalid phone number or password');
+  if (matching.length > 1) return { patients: matching.map(toChoice) };
+  return startSession(matching[0]);
 }
 
 export async function forgotPassword(phone) {
-  const patient = await findActivated(phone);
-  if (!patient) return; // the answer is 200 either way
-  const otp = await issueOtp('patient_reset_otp', patient._id);
+  const [first] = await onPhone(phone, true);
+  if (!first) return; // the answer is 200 either way
+  const otp = await issueOtp('patient_reset_otp', first._id);
   if (otp) await sendSms(phone, `Your Xora password reset code is ${otp}`);
 }
 
 export async function resetPassword(phone, otp, newPassword) {
-  const patient = await findActivated(phone);
-  if (!patient || !(await useOtp('patient_reset_otp', patient._id, otp))) throw wrongOtp();
-  setPassword(patient, await hashPassword(newPassword));
-  await patient.save();
+  const [first] = await onPhone(phone, true);
+  if (!first || !(await useOtp('patient_reset_otp', first._id, otp))) throw wrongOtp();
+  await setPhonePassword(phone, await hashPassword(newPassword));
 }

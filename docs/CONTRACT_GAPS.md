@@ -1,30 +1,19 @@
 # Contract gaps
 
 Things the back-end needs that `docs/api/openapi.yaml` does not have, or says in two ways.
-The contract file was not changed. Each item needs a team decision.
+Each open item needs a team decision. The contract was changed once, for item 1
+(see [CONTRACT_CHANGES.md](CONTRACT_CHANGES.md)).
 
-## 1. Shared phone: the app cannot pick a patient
+## 1. Shared phone: the app can pick a patient (solved)
 
-**Decision.** Several patients may share one phone number (for example a mother and her child).
-After the OTP, the patient app lets the user pick which patient to open.
+Several patients may share one phone number (for example a mother and her child).
+`activate/verify` and `login` now return `patients`, and `activate/complete` and `login` take
+`patientId`. See [CONTRACT_CHANGES.md](CONTRACT_CHANGES.md).
 
-**Missing from the contract.**
-
-- No response lists the patients of a phone. `POST /patient/auth/activate/verify` returns only `activationToken`.
-- No request says which patient was picked. `POST /patient/auth/activate/complete` takes only `activationToken` and `password`.
-- `POST /patient/auth/login`, `/patient/auth/forgot-password` and `/patient/auth/reset-password` identify the account by `phone` alone, so two active accounts on one phone cannot be told apart.
-
-**What the back-end does today.** Reception can register and edit any number of patients with the same phone.
-Only one app account per phone can be active:
-
-- `POST /patient/auth/activate/start` answers 409 `CONFLICT` when several patients share the phone, so nobody opens the wrong medical file.
-- `PATCH /patients/{id}` answers 409 `CONFLICT` when it would give two active accounts the same phone.
-
-**Proposed change.**
-
-- `activate/verify` also returns `patients`, a list of `{ id, fullName }` for that phone.
-- `activate/complete` accepts `patientId`.
-- `login` and the password reset get a way to choose the patient too (for example an optional `patientId`, with the same list returned when it is needed).
+**What the back-end does.** One password opens every patient of a phone: activation, reset and
+change set it for all of them. So the forgot and reset password requests did not need a change.
+If reception moves an active account to a number that has another password, login opens only the
+patients whose password matches.
 
 ## 2. Radiographer view of `GET /patients/{id}`
 
@@ -166,3 +155,29 @@ imaging request id.
 - `notifications.lockedAccountEmail`, `dailySummary` and `dailySummaryAt` are saved, but no such
   email is sent yet.
 - The contract gives `ai.retries` no limit. The back-end accepts 0 to 5.
+
+## 18. Patient app
+
+- The contract does not say how to work out `queuePosition`. The back-end counts the patients who
+  have not seen a doctor yet (`registered` and `waiting_doctor`), in queue order. Otherwise it is
+  `null`.
+- It does not say how to work out `estimatedWaitMinutes`. The back-end sends the time left until
+  `dueAt`, only while the visit is `waiting_doctor` and not delayed. Otherwise it is `null`.
+- The patient timeline leaves out staff names, AI results and the doctor's saves.
+- X-rays are listed as soon as they are uploaded. Reports and prescriptions appear only after the
+  visit is completed.
+- `GET /patient/xrays/{id}/file` says `image/jpeg`, but a PNG upload is sent as `image/png`.
+- The only notification patients get is `documents_ready`. Nothing sends visit updates or safety
+  messages yet, so `visitUpdates` has no effect.
+- `PATCH /patient/me` calls the editable fields an open question. Only `emergencyContact` can be
+  changed.
+- `PATCH /patient/me/notification-settings` answers 400 if `safetyMessages` is sent, because it
+  is read-only.
+- `POST /patient/support` answers 201 with no body, so it has no `{ success }` envelope. No
+  endpoint lets the staff read these messages.
+- The patient lists have no `page` or `limit`. They return everything.
+- `GET /patient/visits` returns `VisitSummary`, so the patient receives their `priority`. The app
+  decides whether to show it.
+
+**Proposed change.** Define `queuePosition` and `estimatedWaitMinutes`, and add `image/png` to the
+image file response.

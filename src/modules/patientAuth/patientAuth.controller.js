@@ -8,17 +8,17 @@ export async function startActivation(req, res) {
 
 export async function verifyActivation(req, res) {
   const { phone, otp } = req.body;
-  sendOk(res, { activationToken: await service.verifyActivation(phone, otp) });
+  sendOk(res, await service.verifyActivation(phone, otp));
 }
 
 export async function completeActivation(req, res) {
-  const { activationToken, password } = req.body;
-  sendOk(res, await service.completeActivation(activationToken, password));
+  const { activationToken, password, patientId } = req.body;
+  sendOk(res, await service.completeActivation(activationToken, password, patientId));
 }
 
 export async function login(req, res) {
-  const { phone, password } = req.body;
-  sendOk(res, await service.login(phone, password));
+  const { phone, password, patientId } = req.body;
+  sendOk(res, await service.login(phone, password, patientId));
 }
 
 export async function forgotPassword(req, res) {

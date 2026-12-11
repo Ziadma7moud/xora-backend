@@ -12,6 +12,7 @@ import { healthRoutes } from './modules/health/health.routes.js';
 import { imageRoutes, imagingRequestRoutes, visitImagingRoutes } from './modules/imaging/imaging.routes.js';
 import { meRoutes } from './modules/me/me.routes.js';
 import { notificationRoutes } from './modules/notifications/notifications.routes.js';
+import { patientAppRoutes } from './modules/patientApp/patientApp.routes.js';
 import { patientAuthRoutes } from './modules/patientAuth/patientAuth.routes.js';
 import { patientRoutes } from './modules/patients/patients.routes.js';
 import { queueRoutes } from './modules/queue/queue.routes.js';
@@ -35,6 +36,7 @@ export function createApp() {
   app.use(contract);
   app.use('/api/auth', authRoutes);
   app.use('/api/patient/auth', patientAuthRoutes);
+  app.use('/api/patient', patientAppRoutes);
   app.use('/api/me', meRoutes);
   app.use('/api/notifications', notificationRoutes);
   app.use('/api/patients', patientRoutes);
