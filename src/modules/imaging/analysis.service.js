@@ -3,6 +3,7 @@ import { WAIT_MINUTES, priorityFor } from '../../constants/rules.js';
 import { Analysis, ImagingRequest, Settings, User, Visit, XrayImage } from '../../models/index.js';
 import { logActivity } from '../../services/activityLog.js';
 import { AiError, predict } from '../../services/aiClient.js';
+import { notifyPatient } from '../../services/patientNotifications.js';
 import { toAnalysis } from '../../services/serializers.js';
 import { keyOf, storage } from '../../services/storage.js';
 import { ApiError } from '../../utils/ApiError.js';
@@ -127,6 +128,7 @@ async function complete(analysis, request, visit, result, images) {
       body: `AI results for ${request.patient.fullName}’s ${request.exam} are ready for your review.`,
       link: `/cases/${visit.id}`,
     });
+    await notifyPatient(visit, 'waiting_doctor');
   }
   await logActivity(null, 'imaging', `AI result received for visit ${visit.visitCode}`);
   await analysis.save();

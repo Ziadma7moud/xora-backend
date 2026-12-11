@@ -7,6 +7,7 @@ import { issueLinkToken } from '../../services/authTokens.js';
 import { sendEmail } from '../../services/mailer.js';
 import { toUser } from '../../services/serializers.js';
 import { ApiError } from '../../utils/ApiError.js';
+import { notifyPatient } from '../../services/patientNotifications.js';
 import { escapeRegex } from '../../utils/escapeRegex.js';
 import { withLock } from '../../utils/lock.js';
 import { paging } from '../../utils/pagination.js';
@@ -57,9 +58,11 @@ async function keepAnAdmin(user) {
 // could take them.
 async function releaseCases(doctorId) {
   const held = { assignedDoctor: doctorId, status: { $in: ['called', 'in_review'] } };
+  const returned = await Visit.find(held);
   await Visit.updateMany({ ...held, priority: { $ne: null } }, { status: 'waiting_doctor', assignedDoctor: null });
   await Visit.updateMany({ ...held, priority: null }, { status: 'registered', assignedDoctor: null });
   await Visit.updateMany({ assignedDoctor: doctorId, status: 'waiting_xray' }, { assignedDoctor: null });
+  for (const visit of returned) await notifyPatient(visit, 'waiting_doctor');
 }
 
 export async function list(query) {

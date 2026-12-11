@@ -167,8 +167,7 @@ imaging request id.
 - X-rays are listed as soon as they are uploaded. Reports and prescriptions appear only after the
   visit is completed.
 - `GET /patient/xrays/{id}/file` says `image/jpeg`, but a PNG upload is sent as `image/png`.
-- The only notification patients get is `documents_ready`. Nothing sends visit updates or safety
-  messages yet, so `visitUpdates` has no effect.
+- Nothing sends safety messages yet: the contract does not say what they are.
 - `PATCH /patient/me` calls the editable fields an open question. Only `emergencyContact` can be
   changed.
 - `PATCH /patient/me/notification-settings` answers 400 if `safetyMessages` is sent, because it
@@ -181,3 +180,28 @@ imaging request id.
 
 **Proposed change.** Define `queuePosition` and `estimatedWaitMinutes`, and add `image/png` to the
 image file response.
+
+## 19. Missing notification types for the patient
+
+The patient is told about each step of the visit, but `Notification.type` has a fitting value only
+for two of them.
+
+| Step | Type sent | Missing type |
+| --- | --- | --- |
+| Visit opened | `visit_stage_changed` | `visit_opened` |
+| X-ray requested | `xray_requested` | |
+| X-ray uploaded, under analysis | `visit_stage_changed` | `xray_uploaded` |
+| Waiting for the doctor | `visit_stage_changed` | `waiting_doctor` |
+| Called by the doctor | `visit_stage_changed` | `doctor_called` |
+| Visit completed | `visit_stage_changed` | `visit_completed` |
+| Visit cancelled | `visit_stage_changed` | `visit_cancelled` |
+| Documents ready | `documents_ready` | |
+
+**What the back-end does.** It sends the type above. The app can tell the `visit_stage_changed`
+messages apart only by their `title`, so it cannot, for example, give "called by the doctor" its own
+sound or translate the text.
+
+`visitUpdates` turns off every message in the table except "Documents ready", which has its own
+switch, `documentsReady`. `link` is `/visits/{id}`.
+
+**Proposed change.** Add the missing values to `Notification.type`.

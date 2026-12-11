@@ -118,6 +118,7 @@ Good to know:
 
 - A patient sees only their own data. Anybody else's visit, image or document answers 404.
 - Reports and prescriptions appear after the doctor completes the visit.
+- The patient gets a notification when the visit is opened, an X-ray is requested, it is under analysis, they wait for the doctor, the doctor calls them, and the visit is completed or cancelled. `visitUpdates: false` turns these off.
 - The PDF and image file endpoints need the `Authorization` header.
 - Several patients may share one phone number. The app then asks which one to open: see [docs/CONTRACT_CHANGES.md](docs/CONTRACT_CHANGES.md).
 

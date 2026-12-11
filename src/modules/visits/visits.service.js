@@ -2,6 +2,7 @@ import { isValidObjectId } from 'mongoose';
 import { OPEN_VISIT_STATUSES } from '../../constants/enums.js';
 import { ImagingRequest, Patient, User, Visit } from '../../models/index.js';
 import { logActivity } from '../../services/activityLog.js';
+import { notifyPatient } from '../../services/patientNotifications.js';
 import { toVisit, toVisitSummaries } from '../../services/serializers.js';
 import { timelineEvent } from '../../services/visitChanges.js';
 import { ApiError } from '../../utils/ApiError.js';
@@ -72,6 +73,7 @@ export async function open(patientId, reasonForVisit, user) {
     throw err;
   }
   await logActivity(user, 'visits', `Opened visit ${visit.visitCode}`);
+  await notifyPatient(visit, 'opened');
   return toVisit(visit);
 }
 
@@ -99,6 +101,7 @@ export async function cancel(id, reason, user) {
   if (visit) {
     await clearAlerts(...(await ImagingRequest.distinct('_id', { visitId: visit._id })));
     await logActivity(user, 'visits', `Cancelled visit ${visit.visitCode}`);
+    await notifyPatient(visit, 'cancelled');
     return toVisit(visit);
   }
 
@@ -134,6 +137,7 @@ export async function assign(id, user) {
     body: `${patient.fullName} was called by the doctor.`,
     link: `/visits/${visit.id}`,
   });
+  await notifyPatient(visit, 'called');
   return toVisit(visit);
 }
 

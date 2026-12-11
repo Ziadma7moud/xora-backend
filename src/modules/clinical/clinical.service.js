@@ -6,7 +6,6 @@ import {
   DiagnosisCode,
   ImagingRequest,
   Medication,
-  Notification,
   Patient,
   Prescription,
   Report,
@@ -25,6 +24,7 @@ import {
   toXrayImages,
 } from '../../services/serializers.js';
 import { logActivity } from '../../services/activityLog.js';
+import { notifyPatient } from '../../services/patientNotifications.js';
 import { saveVisit, timelineEvent } from '../../services/visitChanges.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { escapeRegex } from '../../utils/escapeRegex.js';
@@ -181,14 +181,8 @@ export function complete(visitId, user) {
     await report.save();
     await prescription?.save();
 
-    if (patient.notificationSettings.documentsReady) {
-      await Notification.create({
-        patient: patient._id,
-        type: 'documents_ready',
-        title: 'Your documents are ready',
-        body: `The documents of your visit ${visit.visitCode} are ready.`,
-      });
-    }
+    await notifyPatient(visit, 'completed');
+    await notifyPatient(visit, 'documents_ready');
     await notify(await User.distinct('_id', { role: 'receptionist', status: 'active' }), {
       type: 'visit_stage_changed',
       title: 'Visit completed',

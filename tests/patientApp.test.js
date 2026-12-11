@@ -367,7 +367,7 @@ describe('notification settings', () => {
   test('stops the documents message when it is off', async () => {
     assertOk(await send('PATCH', '/me/notification-settings', { documentsReady: false }));
     await doctorCase(me.patient);
-    assert.deepEqual(assertOk(await mine('/notifications')), []);
+    assert.ok(assertOk(await mine('/notifications')).every((n) => n.type !== 'documents_ready'));
   });
 
   test('rejects wrong values, and turning safety messages off', async () => {

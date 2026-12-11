@@ -105,3 +105,4 @@ Each operation's `x-roles` in the contract decides who may call it. `src/middlew
 - Step 5, admin: Arabic PDFs, the 13 admin endpoints, the activity log, radiology alerts. Done.
 - Step 6, patient app: the 21 `/patient/` endpoints besides auth, and picking a patient on a shared phone. Done.
 - The patient app module takes the patient from the token, never from the request, and filters every query by it.
+- A change of visit status tells the patient: call `notifyPatient` (`src/services/patientNotifications.js`) after the save.

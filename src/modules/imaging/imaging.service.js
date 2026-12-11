@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { CLOSED_VISIT_STATUSES } from '../../constants/enums.js';
 import { ImagingRequest, Patient, User, Visit, XrayImage } from '../../models/index.js';
 import { logActivity } from '../../services/activityLog.js';
+import { notifyPatient } from '../../services/patientNotifications.js';
 import { toImagingRequests, toXrayImages } from '../../services/serializers.js';
 import { keyOf, storage, storedPath } from '../../services/storage.js';
 import { ApiError } from '../../utils/ApiError.js';
@@ -90,6 +91,7 @@ export async function order(visitId, input, user) {
     body: `${user.name} requested a ${exam} for ${patient.fullName} · ${visit.visitCode}.`,
     link: `/imaging-requests/${request.id}`,
   });
+  await notifyPatient(visit, 'xray_requested');
   return toData(request);
 }
 
@@ -167,6 +169,7 @@ export function upload(id, file, view, user) {
   return withLock(id, async () => {
     const request = await findRequest(id);
     const visit = await findOpenVisit(request.visitId);
+    const statusBefore = visit.status;
     if (request.status === 'pending') throw ApiError.conflict('Verify the patient first');
     if (!file) throw invalid('image', 'required');
     if (!request.views.includes(view)) throw invalid('view', 'invalid', 'This view was not requested');
@@ -218,6 +221,10 @@ export function upload(id, file, view, user) {
 
     const uploaded = await XrayImage.distinct('view', { imagingRequestId: request._id });
     if (request.views.every((v) => uploaded.includes(v))) await startAnalysis(request, visit, user);
+    // Also true when a replaced image sends a waiting patient back to the analysis.
+    if (visit.status === 'ai_processing' && statusBefore !== 'ai_processing') {
+      await notifyPatient(visit, 'under_analysis');
+    }
 
     const [data] = await toXrayImages([image]);
     return data;
