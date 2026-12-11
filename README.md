@@ -56,6 +56,81 @@ Invoke-RestMethod http://localhost:5000/api/auth/login -Method Post -ContentType
   -Body '{"email":"karim.adel@xora-hospital.eg","password":"Str0ngPass!"}'
 ```
 
+## Run with Docker
+
+One command runs the whole system (database, API, fake AI service and web app) at http://localhost:8080. Node.js and MongoDB do not need to be installed for this.
+
+### Install
+
+1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/). On Windows keep **Use WSL 2** ticked, then restart the computer.
+2. Start Docker Desktop and wait until it says it is running. Check with `docker compose version`.
+3. Clone both repositories into the same folder. The web app is built from `../xora-dashboard`.
+
+```
+some-folder/
+  xora-backend/     run every command below here
+  xora-dashboard/
+```
+
+### Start
+
+The first time, make the settings file:
+
+```powershell
+Copy-Item .env.docker.example .env.docker
+docker run --rm node:26-alpine node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
+```
+
+Paste the printed value after `JWT_SECRET=` in `.env.docker`. Then build and start:
+
+```powershell
+docker compose up -d --build
+```
+
+The first build downloads the images and takes several minutes. `docker compose ps` shows all four services as `healthy` when it is ready.
+
+### Seed
+
+Create the test users (once, and again after a reset):
+
+```powershell
+docker compose run --rm api npm run seed
+```
+
+Open http://localhost:8080 and sign in with one of the [test users](#test-users). The password is `SEED_PASSWORD` in `.env.docker`. The API is at http://localhost:8080/api.
+
+### Logs
+
+```powershell
+docker compose logs -f          # everything (Ctrl+C stops watching, not the app)
+docker compose logs -f api      # only the API: reset links and OTP codes appear here
+```
+
+### Stop
+
+```powershell
+docker compose down
+```
+
+The database and uploaded files are kept. Start again with `docker compose up -d`. After changing code, or pulling new code, use `docker compose up -d --build`.
+
+### Reset
+
+This **deletes the database and every uploaded file** of the Docker setup. It does not touch a MongoDB installed on Windows.
+
+```powershell
+docker compose down -v
+docker compose up -d
+docker compose run --rm api npm run seed
+```
+
+### Good to know
+
+- Only port 8080 is open, and only to this computer. If it is taken, change `8080` in `docker-compose.yml` and in the three addresses in `.env.docker`.
+- Docker keeps its own database, separate from the one `npm run dev` uses.
+- The memory limits add up to about 1.8 GB.
+- The AI service is the same mock as `npm run ai:mock`. `docker-compose.yml` says how to swap in the real one.
+
 ## Tests
 
 ```powershell

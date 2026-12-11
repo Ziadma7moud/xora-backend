@@ -1,0 +1,65 @@
+# The whole system on one machine, at http://localhost:8080. See "Run with Docker" in README.md.
+# Needs .env.docker (copy .env.docker.example) and the xora-dashboard folder next to this one.
+# The memory limits add up to about 1.8 GB, for an 8 GB laptop.
+name: xora
+
+services:
+  mongo:
+    image: mongo:8.0
+    # A small cache: without it MongoDB sizes itself for a server.
+    command: ['--wiredTigerCacheSizeGB', '0.25']
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ['CMD', 'mongosh', '--quiet', '--eval', "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    mem_limit: 768m
+    restart: unless-stopped
+
+  api:
+    build: .
+    image: xora-api
+    env_file: .env.docker
+    volumes:
+      - uploads:/app/uploads
+    depends_on:
+      mongo:
+        condition: service_healthy
+      ai-mock:
+        condition: service_healthy
+    init: true
+    mem_limit: 512m
+    restart: unless-stopped
+
+  # To use the real AI service: replace "build" and "image" with its image, and set
+  # AI_SERVICE_URL in .env.docker to its port. The image needs its own HEALTHCHECK,
+  # because "api" waits for it to be healthy.
+  ai-mock:
+    build:
+      context: .
+      dockerfile: docker/ai-mock/Dockerfile
+    image: xora-ai-mock
+    init: true
+    mem_limit: 384m
+    restart: unless-stopped
+
+  # nginx with the React app. It passes /api and /uploads on to "api", so the browser
+  # talks to one address.
+  web:
+    build: ../xora-dashboard
+    image: xora-web
+    # The only published port, and only to this machine: the test accounts have a known password.
+    ports:
+      - '127.0.0.1:8080:80'
+    depends_on:
+      api:
+        condition: service_healthy
+    mem_limit: 128m
+    restart: unless-stopped
+
+volumes:
+  mongo-data:
+  uploads:

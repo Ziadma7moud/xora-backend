@@ -1,0 +1,10 @@
+# Everything is left out except what the two images copy (Dockerfile and
+# docker/ai-mock/Dockerfile). So .env files, uploads, node_modules and .git never
+# reach an image.
+*
+
+!package.json
+!package-lock.json
+!src
+!assets
+!docs/api
