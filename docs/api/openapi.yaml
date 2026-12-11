@@ -993,7 +993,7 @@ paths:
     get:
       tags: [Imaging]
       summary: All images of a visit
-      x-roles: [doctor]
+      x-roles: [doctor, radiographer]
       parameters: [ { $ref: '#/components/parameters/Id' } ]
       responses:
         '200':

@@ -1,7 +1,7 @@
 # Contract gaps
 
 Things the back-end needs that `docs/api/openapi.yaml` does not have, or says in two ways.
-Each open item needs a team decision. The contract was changed once, for item 1
+Each open item needs a team decision. The contract was changed for items 1 and 5
 (see [CONTRACT_CHANGES.md](CONTRACT_CHANGES.md)).
 
 ## 1. Shared phone: the app can pick a patient (solved)
@@ -42,16 +42,15 @@ outside `/api`. The contract's example shows a relative path.
 
 **Proposed change.** Describe this link in the contract, or add `GET /images/{id}/file`.
 
-## 5. Radiology cannot see what it uploaded
+## 5. Radiology reads back what it uploaded (partly solved)
 
-`GET /visits/{id}/images` is for doctors only, and `ImagingRequest` has no file names and no upload
-time. The front-end remembers file names in the browser, and reads the upload time from the visit
-timeline (`xray_uploaded`).
+`GET /visits/{id}/images` now allows radiographers, so radiology screens can show the X-rays (see
+[CONTRACT_CHANGES.md](CONTRACT_CHANGES.md)).
 
-**What the back-end does.** It follows the contract.
+`ImagingRequest` still has no upload time. The front-end reads it from the visit timeline
+(`xray_uploaded`).
 
-**Proposed change.** Add `uploadedAt` and `images` to `ImagingRequest`, or let radiographers call
-`GET /visits/{id}/images`.
+**Proposed change.** Add `uploadedAt` to `ImagingRequest`.
 
 ## 6. Replacing an image after the AI started
 

@@ -484,14 +484,23 @@ describe('analysis and images', () => {
     assertError(await call('GET', `/visits/${UNKNOWN_ID}/images`, by('doctor')), 404, 'NOT_FOUND');
   });
 
+  test('radiology reads back the images it uploaded', async () => {
+    const { visit } = await analyzed();
+    const images = assertOk(await call('GET', `/visits/${visit.id}/images`, by('radiographer')));
+    assert.deepEqual(images.map((i) => i.view), ['AP', 'Lateral']);
+    assert.equal((await fetchFile(images[0].fileUrl)).status, 200);
+  });
+
   test('those reads check the parameters and the role', async () => {
     const { visit, request } = await analyzed();
     for (const path of [`/visits/${visit.id}/images`, `/visits/${visit.id}/analysis`]) {
       assertInvalid(await call('GET', `${path}?x=1`, by('doctor')));
-      for (const who of ['receptionist', 'radiographer', 'admin', 'patient']) {
+      for (const who of ['receptionist', 'admin', 'patient']) {
         assertForbidden(await call('GET', path, by(who)));
       }
     }
+    // The AI findings stay with the doctor.
+    assertForbidden(await call('GET', `/visits/${visit.id}/analysis`, by('radiographer')));
     for (const who of ['receptionist', 'admin', 'patient']) assertForbidden(await getAnalysis(request.id, who));
   });
 

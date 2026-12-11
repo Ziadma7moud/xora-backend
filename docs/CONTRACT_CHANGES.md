@@ -1,5 +1,16 @@
 # Contract changes
 
+## Radiology can read the images it uploaded
+
+For the web developer. The patient app is not affected.
+
+`GET /visits/{id}/images` allowed only doctors. It now allows `radiographer` too, so the radiology
+screens can show the uploaded X-rays. Nothing else changed: same request, same response.
+
+Radiographers still cannot read `GET /visits/{id}/analysis`.
+
+Each `fileUrl` works for one hour. Read the list again to get new links.
+
 ## Shared phone: the user picks a patient
 
 For the Flutter developer.

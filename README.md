@@ -96,7 +96,8 @@ All paths start with `/api`.
 | | `POST /imaging-requests/{id}/verify`, `/images` | radiographer |
 | | `POST /imaging-requests/{id}/analysis/retry` | radiographer, admin |
 | | `DELETE /images/{id}` | radiographer |
-| | `PATCH /images/{id}`, `GET /visits/{id}/images`, `GET /visits/{id}/analysis` | doctor |
+| | `GET /visits/{id}/images` | doctor, radiographer |
+| | `PATCH /images/{id}`, `GET /visits/{id}/analysis` | doctor |
 | Clinical | `GET /visits/{id}/case`, `PUT /visits/{id}/diagnosis`, `/report`, `/prescription` | doctor |
 | | `POST /visits/{id}/complete` | doctor |
 | | `GET /diagnoses/codes`, `GET /medications` | doctor |
