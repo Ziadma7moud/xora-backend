@@ -129,7 +129,7 @@ docker compose run --rm api npm run seed
 - Only port 8080 is open, and only to this computer. If it is taken, change `8080` in `docker-compose.yml` and in the three addresses in `.env.docker`.
 - Docker keeps its own database, separate from the one `npm run dev` uses.
 - The memory limits add up to about 1.8 GB.
-- The AI service is the same mock as `npm run ai:mock`. `docker-compose.yml` says how to swap in the real one.
+- The AI service is the same mock as `npm run ai:mock`, patched to skip reading the uploaded files (`docker/ai-mock/patch-prism.mjs`). Plain Prism refuses more than 10 MB of X-rays in one visit ("status 413") and needs about 1 GB of memory to read them, so `npm run ai:mock` has that limit. `docker-compose.yml` says how to swap in the real service.
 
 ## Tests
 

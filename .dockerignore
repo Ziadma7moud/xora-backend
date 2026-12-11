@@ -8,3 +8,4 @@
 !src
 !assets
 !docs/api
+!docker/ai-mock/patch-prism.mjs

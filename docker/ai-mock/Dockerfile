@@ -16,6 +16,14 @@ FROM node:26-alpine
 ENV SCARF_ANALYTICS=false
 # Keep this version the same as in the "ai:mock" script of package.json.
 RUN npm install --global @stoplight/prism-cli@5.16.0 && npm cache clean --force
+
+# Prism refuses a request body over 10 MB and needs about 1 GB of memory to read 10 MB. The API
+# sends all views of a visit in one request, so real X-rays would fail. See patch-prism.mjs.
+# The build stops if a newer Prism no longer has the line to change.
+COPY docker/ai-mock/patch-prism.mjs /tmp/
+RUN node /tmp/patch-prism.mjs "$(npm root --global)/@stoplight/prism-cli/node_modules/@stoplight/prism-http-server/dist/server.js" \
+  && rm /tmp/patch-prism.mjs
+
 WORKDIR /app
 COPY --from=spec /app/.tmp/ai-service.mock.json ./
 
