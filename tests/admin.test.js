@@ -391,7 +391,7 @@ describe('GET /stats', () => {
 describe('GET /settings', () => {
   test('gives the rules and the editable settings, with two-step login off', async () => {
     const settings = assertOk(await get('/settings'));
-    assert.deepEqual(settings.waitMinutes, { critical: 0, urgent: 15, normal: 30 });
+    assert.deepEqual(settings.waitMinutes, { critical: 5, urgent: 15, normal: 30 });
     assert.equal(settings.fairnessQuota, 3);
     assert.deepEqual(settings.priorityThresholds, { critical: 70, urgent: 40 });
     assert.deepEqual(settings.ai, { autoStart: true, retries: 1, escalateToAdmins: true });

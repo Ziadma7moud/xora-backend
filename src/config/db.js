@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { WAIT_MINUTES } from '../constants/rules.js';
 import { env } from './env.js';
 import '../models/index.js';
 
@@ -8,6 +9,15 @@ export async function connectDb() {
   await Promise.all(Object.values(mongoose.models).map((model) => model.init()));
   await dropOldPhoneRule();
   await numberOldStaff();
+  await giveCriticalWaitTime();
+}
+
+// Critical visits queued when their wait was 0 get today's, so queue and reports use one rule.
+async function giveCriticalWaitTime() {
+  const minutes = WAIT_MINUTES.critical;
+  await mongoose.models.Visit.collection.updateMany({ priority: 'critical', maxWaitMinutes: 0 }, [
+    { $set: { dueAt: { $add: ['$dueAt', minutes * 60_000] }, maxWaitMinutes: minutes } },
+  ]);
 }
 
 // Accounts made before staff IDs existed get theirs, oldest first (saving assigns it).

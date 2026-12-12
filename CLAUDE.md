@@ -31,7 +31,7 @@ If no X-ray is needed, the doctor completes the visit with no priority.
 ## Rules
 
 - There is no priority before the AI answers or fails. Nobody sets it by hand.
-- Suspicion >= 70 is `critical` (0 min), >= 40 is `urgent` (15 min), anything else is `normal` (30 min).
+- Suspicion >= 70 is `critical` (5 min), >= 40 is `urgent` (15 min), anything else is `normal` (30 min).
 - Fairness quota: after 3 critical cases in a row, the next slot goes to the longest-waiting case.
 - These numbers live in `src/constants/rules.js`. Do not repeat them elsewhere.
 
@@ -81,6 +81,8 @@ Matches the front-end mock (`xora-dashboard/src/mocks/server/queueRules.ts`).
 - `passwordChangedAt` changes only when a password is set. To end a person's sessions without that, set `sessionsEndedAt` (deactivation does).
 - Security numbers come from Settings (`loadSettings`), with defaults in `constants/rules.js`. Lockout is in `services/lockout.js`, the idle timeout in `services/sessions.js`, expiry in `services/passwordExpiry.js`. All of them apply to staff only.
 - A locked account must answer exactly like a wrong password.
+- A new password (staff and patient) needs 8 characters, uppercase, lowercase, number and symbol: the contract's `Password` schema. Login never checks the rule.
+- `npm run seed` moves `passwordChangedAt` of every user to now.
 
 ## Team decisions
 

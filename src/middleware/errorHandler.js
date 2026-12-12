@@ -9,7 +9,16 @@ function fromFields(fields) {
   return ApiError.validation(problem === 'required' ? `${name} is required` : `${name} ${problem}`, fields);
 }
 
+const PASSWORD_FIELDS = ['password', 'newPassword'];
+const PASSWORD_RULE = 'Use at least 8 characters with an uppercase letter, a lowercase letter, a number and a symbol';
+
+const isWeakPassword = (e) =>
+  PASSWORD_FIELDS.includes(fieldName(e.path)) && /^(pattern|minLength)\./.test(e.errorCode ?? '');
+
 function fromContractErrors(errors) {
+  // The validator's own message would be the regular expression.
+  const weak = errors.find(isWeakPassword);
+  if (weak) return ApiError.validation(PASSWORD_RULE, { [fieldName(weak.path)]: 'is too weak' });
   return fromFields(
     Object.fromEntries(
       errors.map((e) => [fieldName(e.path), e.errorCode?.startsWith('required.') ? 'required' : e.message]),

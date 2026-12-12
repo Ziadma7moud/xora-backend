@@ -5,7 +5,8 @@ export const TIME_ZONE = 'Africa/Cairo';
 export const PRIORITY_THRESHOLDS = Object.freeze({ critical: 70, urgent: 40 });
 
 // Longest wait, in minutes, for each priority. dueAt = time of the AI result + this.
-export const WAIT_MINUTES = Object.freeze({ critical: 0, urgent: 15, normal: 30 });
+// A critical patient needs a doctor at once, but counts as overdue only after these 5 minutes.
+export const WAIT_MINUTES = Object.freeze({ critical: 5, urgent: 15, normal: 30 });
 
 // After this many critical cases in a row, the longest-waiting case goes next.
 export const FAIRNESS_QUOTA = 3;

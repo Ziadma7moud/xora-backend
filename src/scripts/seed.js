@@ -77,15 +77,13 @@ async function seed() {
     const user = (await User.findOne({ email: person.email })) ?? new User();
     user.set({ ...person, department: departmentIds[department], status: 'active' });
     user.set({ failedLogins: 0, firstFailedAt: undefined, lockedAt: undefined, lockedUntil: undefined });
-    // Only a real change of password moves passwordChangedAt (which also ends old sessions).
     const stored = user.isNew ? null : (await User.findById(user._id).select('+passwordHash')).passwordHash;
-    // Also before it can expire, so the test users never stop working after a while.
-    const old = Date.now() - user.passwordChangedAt > 30 * 24 * 60 * 60_000;
-    if (!user.passwordChangedAt || old || !(await verifyPassword(env.seedPassword, stored))) {
-      user.set({ passwordHash, passwordChangedAt: new Date() });
-    }
+    if (!(await verifyPassword(env.seedPassword, stored))) user.set({ passwordHash });
     await user.save();
   }
+  // Every user's password age starts now, so no demo account expires on presentation day.
+  // This also ends the sessions that are open.
+  await User.updateMany({}, { passwordChangedAt: new Date() });
 
   const patient =
     (await Patient.findOne({ nationalId: PATIENT.nationalId })) ??

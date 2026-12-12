@@ -2114,7 +2114,12 @@ components:
     AiComparison: { type: string, enum: [agree, disagree, unclear] }
     Route: { type: string, enum: [oral, topical, iv, im] }
     EgyptPhone: { type: string, pattern: '^01[0-9]{9}$', example: '01012345678' }
-    Password: { type: string, minLength: 8, example: 'Str0ngPass!' }
+    Password:
+      type: string
+      description: At least 8 characters with an uppercase letter, a lowercase letter, a number and a symbol
+      minLength: 8
+      pattern: '^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[^A-Za-z0-9\s])'
+      example: 'Str0ngPass!'
 
     # -- auth --
     LoginRequest:
@@ -2285,7 +2290,7 @@ components:
           type: object
           readOnly: true
           properties:
-            critical: { type: integer, example: 0 }
+            critical: { type: integer, example: 5 }
             urgent: { type: integer, example: 15 }
             normal: { type: integer, example: 30 }
         fairnessQuota: { type: integer, example: 3, readOnly: true }
@@ -2468,7 +2473,7 @@ components:
         - type: object
           properties:
             prioritySetAt: { type: string, format: date-time, nullable: true }
-            maxWaitMinutes: { type: integer, nullable: true, example: 0 }
+            maxWaitMinutes: { type: integer, nullable: true, example: 5 }
             fairnessApplied: { type: boolean }
             disposition:
               type: string

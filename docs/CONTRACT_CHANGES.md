@@ -1,5 +1,19 @@
 # Contract changes
 
+## Password rule and critical waiting time
+
+For the web developer and the **Flutter developer**. No path or field changed, but two rules did.
+
+- **Passwords.** The `Password` schema now asks for at least 8 characters with an uppercase letter, a
+  lowercase letter, a number and a symbol. It covers staff **and patients**: invite, patient
+  activation, both password resets and both password changes. A weak one answers 400 with
+  `fields.password` or `fields.newPassword` set to `"is too weak"`. Login does not check the rule,
+  so passwords made before still work. **The patient app should show this rule on activation,
+  reset and change.**
+- **Critical wait.** A critical visit now has `maxWaitMinutes: 5` (was 0), and `dueAt` is 5 minutes
+  after the AI result. It counts as overdue only then, in the queue, the dashboards, the reports and
+  the patient app. Critical visits already saved are moved to the new time when the back-end starts.
+
 ## Admin gaps: invites, lockout, security settings and reports
 
 For the web developer and the Flutter developer. Everything in `openapi.yaml` is **additive**: no

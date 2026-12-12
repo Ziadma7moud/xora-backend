@@ -157,11 +157,11 @@ describe('a shared phone', () => {
 
   test('uses the newest password for everybody on the phone', async () => {
     const { mother, child } = await family();
-    const first = await activate(child, 'FirstPass123');
+    const first = await activate(child, 'FirstPass123!');
     await nextSecond();
     await activate(mother);
     assertError(await call('GET', '/patient/me', { token: first.token }), 401, 'UNAUTHORIZED');
-    assertError(await login({ password: 'FirstPass123' }), 401, 'UNAUTHORIZED');
+    assertError(await login({ password: 'FirstPass123!' }), 401, 'UNAUTHORIZED');
     assert.equal(assertOk(await login()).patients.length, 2);
   });
 
@@ -192,11 +192,11 @@ describe('a shared phone', () => {
     const moved = await makePatient({ phone: '01066666666' });
     assertOk(await post('/activate/start', { phone: moved.phone }));
     const { activationToken } = assertOk(await post('/activate/verify', { phone: moved.phone, otp: lastCode() }));
-    assertOk(await post('/activate/complete', { activationToken, password: 'MovedPass123' }));
+    assertOk(await post('/activate/complete', { activationToken, password: 'MovedPass123!' }));
     await Patient.updateOne({ _id: moved._id }, { phone: PHONE });
 
     assert.equal(assertOk(await login()).patient.id, child.id);
-    assert.equal(assertOk(await login({ password: 'MovedPass123' })).patient.id, moved.id);
+    assert.equal(assertOk(await login({ password: 'MovedPass123!' })).patient.id, moved.id);
     assertError(await login({ patientId: moved.id }), 401, 'UNAUTHORIZED');
   });
 });

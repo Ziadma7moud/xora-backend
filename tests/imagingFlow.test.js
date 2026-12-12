@@ -268,7 +268,7 @@ describe('POST /imaging-requests/{id}/images', () => {
     const saved = await Visit.findById(visit._id);
     assert.equal(saved.status, 'waiting_doctor');
     assert.equal(saved.priority, 'critical');
-    assert.equal(saved.maxWaitMinutes, 0);
+    assert.equal(saved.maxWaitMinutes, 5);
     assert.equal(saved.assignedDoctor, null);
     assert.deepEqual(saved.timeline.slice(-2).map((e) => e.event), ['xray_uploaded', 'ai_completed']);
 
@@ -281,8 +281,8 @@ describe('POST /imaging-requests/{id}/images', () => {
   });
 
   for (const [suspicion, priority, minutes] of [
-    [100, 'critical', 0],
-    [70, 'critical', 0],
+    [100, 'critical', 5],
+    [70, 'critical', 5],
     [69, 'urgent', 15],
     [40, 'urgent', 15],
     [39, 'normal', 30],

@@ -40,7 +40,8 @@ export function statsPdf(stats, { department, admin }) {
       'Average wait by priority',
       PRIORITIES.map((p) => {
         const minutes = stats.averageWaitMinutes[p];
-        const target = WAIT_MINUTES[p] ? `${WAIT_MINUTES[p]} min` : 'immediate';
+        // Critical is "immediate" as on the screen; its 5 minutes only decide what is overdue.
+        const target = p === 'critical' ? 'immediate' : `${WAIT_MINUTES[p]} min`;
         return `${capital(p)}: ${minutes === undefined ? 'no waits recorded' : `${minutes} min`} (target ${target})`;
       }).join('\n'),
     ],
