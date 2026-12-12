@@ -14,6 +14,7 @@ export function registrationPdf(patient) {
     ['Date of birth', `${patient.dateOfBirth} (${patient.age} years)`],
     ['Gender', patient.gender === 'female' ? 'Female' : 'Male'],
     ['Phone', patient.phone],
+    ['Address', patient.address && isolate(patient.address)],
     ['Emergency contact', contact?.name && `${isolate(contact.name)} · ${contact.phone}`],
     ['Allergies', patient.allergies && isolate(patient.allergies)],
     ['Medical conditions', patient.medicalConditions && isolate(patient.medicalConditions)],

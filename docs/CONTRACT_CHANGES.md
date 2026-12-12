@@ -1,5 +1,62 @@
 # Contract changes
 
+## Working without the AI, radiology actions and the medical history
+
+For the web developer and the Flutter developer. Everything in `openapi.yaml` is **additive**: new
+endpoints, new optional fields, and one more role on an old endpoint. No path or old field was
+changed or removed. One **behaviour** changed: see "When the AI fails".
+
+### When the AI fails
+
+Before, the visit stayed in `ai_processing` with no priority until somebody retried. Now an AI
+failure does not block the doctor:
+
+- The visit moves to `waiting_doctor` with `priority: urgent`, a `dueAt` 15 minutes later and
+  `aiUnavailable: true`. The screens show "AI unavailable".
+- The doctor reviews the X-ray, writes the diagnosis and completes the case as usual.
+  `aiComparison` is not required, because there is no result to compare with.
+- `POST /imaging-requests/{id}/analysis/retry` now also allows `doctor` ("Request analysis"). The
+  visit keeps its status and its priority while the AI runs. A result sets the real priority and
+  clears `aiUnavailable`. If the visit is still waiting, `dueAt` starts again; if a doctor has the
+  case, `dueAt` stays. Another failure changes nothing.
+- Once a retry gives a result, `aiComparison` is required again before the case can be completed.
+- The patient app shows "Waiting for the doctor" after a failure, through the same fields as before.
+
+### New endpoints
+
+| Endpoint | Who | What it does |
+| --- | --- | --- |
+| `POST /imaging-requests/{id}/notify-radiology` | doctor | Reminds radiology about an X-ray that is not uploaded. No body. Sets `remindedAt`. A second call changes nothing. |
+| `POST /imaging-requests/{id}/new-image` | doctor | "Request new image". Body: `{ "views": ["AP"], "reason": "…" }` (1 to 500 characters). |
+| `PATCH /patients/{id}/medical-history` | doctor | Saves any of the fields below. Answers with the `Patient`. |
+
+The first two answer with the `ImagingRequest`. Both, and a retry by the doctor, notify radiology and
+write the activity log. They answer 409 for a closed visit, or when another doctor has the case.
+
+**New image.** The request goes back to `pending` with `retake` set, so radiology verifies the
+patient again. The visit goes back to `waiting_xray`, and the AI result, the priority and the saved
+`aiComparison` are cleared. The old images stay readable until the new upload replaces them. When
+every chosen view is in, `retake` becomes `null` and the AI runs. Waiting times and the order of the
+radiology lists count from the moment of the new request.
+
+**Radiology lists.** A failed request leaves `GET /imaging-requests` and the dashboard counts once the
+doctor completes the case without the AI, because it needs no retry any more.
+
+### New fields
+
+| Schema | Field | Notes |
+| --- | --- | --- |
+| `VisitSummary`, `Visit`, `QueueItem` | `aiUnavailable` | `true` when the AI failed and the priority is the default one |
+| `ImagingRequest` | `remindedAt` | `null` until the doctor reminds radiology |
+| `ImagingRequest` | `retake` | `null`, or `{ views, reason, requestedAt, requestedBy }`. `views` are those still to upload |
+| `ImagingRequest` | `uploadedViews` | unchanged, but leaves out the views in `retake` |
+| `PatientInput`, `PatientUpdate`, `Patient` | `address` | optional text, up to 200 characters |
+| `Patient` | `bloodType`, `currentMedications`, `pregnancyStatus`, `pastSurgeries`, `familyHistory`, `smoking` | optional, **sent to doctors only** |
+
+A patient field that is not recorded is left out of the response. To clear one, send an empty string,
+or `null` for `bloodType`, `pregnancyStatus` and `smoking`. `pregnancyStatus` answers 400 for a male
+patient.
+
 ## Real data for the web screens
 
 For the web developer. Everything here is **additive**: new endpoints, new optional fields, and new

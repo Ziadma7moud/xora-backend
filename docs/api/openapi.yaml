@@ -11,6 +11,8 @@ info:
     first exam and orders an X-ray -> radiology verifies the patient and uploads the views ->
     the AI sets the priority -> the patient waits in the doctor queue -> the doctor reviews,
     writes diagnosis, report and prescription, and completes the case.
+    When the AI fails, the patient still enters the doctor queue: priority `urgent`, marked
+    `aiUnavailable`. The doctor retries the AI or finishes the case without it.
 
     Conventions
     - Auth: `Authorization: Bearer <JWT>` on every call except the public ones.
@@ -611,6 +613,31 @@ paths:
                     properties:
                       data: { $ref: '#/components/schemas/Patient' }
         '400': { $ref: '#/components/responses/ValidationError' }
+  /patients/{id}/medical-history:
+    patch:
+      tags: [Patients]
+      summary: Doctor fills in the medical history
+      description: Every field is optional; only the ones sent change. An empty string (or null for a list value) clears a field. The activity log records the edit.
+      x-roles: [doctor]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MedicalHistoryInput' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Patient' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /patients/{id}/registration-form:
     get:
       tags: [Patients]
@@ -936,6 +963,63 @@ paths:
         '400': { $ref: '#/components/responses/ValidationError' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /imaging-requests/{id}/notify-radiology:
+    post:
+      tags: [Imaging]
+      summary: Doctor reminds radiology about an X-ray that is not uploaded yet
+      description: Notifies every radiographer, writes the activity log and sets `remindedAt`. Reminding again changes nothing. 409 when every view is uploaded, the visit is closed, or another doctor has the case.
+      x-roles: [doctor]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200':
+          description: Radiology notified
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ImagingRequest' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /imaging-requests/{id}/new-image:
+    post:
+      tags: [Imaging]
+      summary: Doctor asks radiology to take some views again (low image quality)
+      description: The request goes back to `pending` with `retake` set, and the visit to `waiting_xray`. The old AI result and its priority are cleared. The old images stay readable until the new ones replace them. When every chosen view is uploaded again, the AI runs on its own. Radiology is notified and the activity log records it. 409 before the X-ray is uploaded, when the visit is closed, or when another doctor has the case.
+      x-roles: [doctor]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [views, reason]
+              properties:
+                views:
+                  type: array
+                  minItems: 1
+                  description: Some of the views of this request
+                  items: { $ref: '#/components/schemas/View' }
+                  example: [AP]
+                reason: { type: string, minLength: 1, maxLength: 500, example: 'The AP view is blurred' }
+      responses:
+        '200':
+          description: Back to radiology
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ImagingRequest' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /imaging-requests/{id}/images:
     post:
       tags: [Imaging]
@@ -987,8 +1071,9 @@ paths:
   /imaging-requests/{id}/analysis/retry:
     post:
       tags: [Imaging]
-      summary: Retry a failed analysis
-      x-roles: [radiographer, admin]
+      summary: Retry a failed analysis ("Request analysis" for the doctor)
+      description: The visit keeps its place and its `urgent` priority while the AI runs again, so the doctor can go on. A result then sets the real priority and clears `aiUnavailable`. When a doctor asks, the radiographers who uploaded the images are notified. 409 when the analysis did not fail, the visit is closed, or another doctor has the case.
+      x-roles: [radiographer, admin, doctor]
       parameters: [ { $ref: '#/components/parameters/Id' } ]
       responses:
         '200':
@@ -2193,6 +2278,7 @@ components:
         emergencyContact: { $ref: '#/components/schemas/EmergencyContact' }
         allergies: { type: string, example: No known allergies }
         medicalConditions: { type: string, example: None reported }
+        address: { type: string, maxLength: 200, example: 'Nasr City, Cairo' }
     PatientUpdate:
       type: object
       properties:
@@ -2203,11 +2289,43 @@ components:
         emergencyContact: { $ref: '#/components/schemas/EmergencyContact' }
         allergies: { type: string }
         medicalConditions: { type: string }
+        address: { type: string, maxLength: 200 }
+    BloodType: { type: string, enum: [A+, A-, B+, B-, AB+, AB-, O+, O-] }
+    PregnancyStatus: { type: string, enum: [not_pregnant, pregnant, possibly_pregnant] }
+    Smoking: { type: string, enum: [non_smoker, former_smoker, smoker] }
+    MedicalHistoryInput:
+      type: object
+      minProperties: 1
+      properties:
+        bloodType:
+          type: string
+          nullable: true
+          enum: [A+, A-, B+, B-, AB+, AB-, O+, O-]
+        currentMedications: { type: string, maxLength: 500, example: Levothyroxine 50 mcg daily }
+        pregnancyStatus:
+          type: string
+          nullable: true
+          enum: [not_pregnant, pregnant, possibly_pregnant]
+          description: 400 for a male patient
+        address: { type: string, maxLength: 200, example: 'Nasr City, Cairo' }
+        pastSurgeries: { type: string, maxLength: 500, example: Appendectomy (2012) }
+        familyHistory: { type: string, maxLength: 500, example: Diabetes (father) }
+        smoking:
+          type: string
+          nullable: true
+          enum: [non_smoker, former_smoker, smoker]
     Patient:
+      description: bloodType, currentMedications, pregnancyStatus, pastSurgeries, familyHistory and smoking are sent to doctors only. A field that is not recorded is left out.
       allOf:
         - $ref: '#/components/schemas/PatientInput'
         - type: object
           properties:
+            bloodType: { $ref: '#/components/schemas/BloodType' }
+            currentMedications: { type: string }
+            pregnancyStatus: { $ref: '#/components/schemas/PregnancyStatus' }
+            pastSurgeries: { type: string }
+            familyHistory: { type: string }
+            smoking: { $ref: '#/components/schemas/Smoking' }
             id: { type: string }
             patientCode: { type: string, example: PT-004191 }
             age: { type: integer, example: 29 }
@@ -2262,7 +2380,8 @@ components:
           nullable: true
           enum: [critical, urgent, normal]
           example: null
-          description: null until the AI result arrives.
+          description: null until the AI result arrives. `urgent` by default when the AI failed (see aiUnavailable).
+        aiUnavailable: { type: boolean, example: false, description: True when the AI failed and the priority is the default one }
         dueAt: { type: string, format: date-time, nullable: true }
         assignedDoctor:
           type: object
@@ -2304,7 +2423,8 @@ components:
           nullable: true
           enum: [critical, urgent, normal]
           example: null
-          description: null until the AI result arrives (status waiting_doctor or later).
+          description: null until the AI result arrives (status waiting_doctor or later). `urgent` by default when the AI failed.
+        aiUnavailable: { type: boolean, example: false, description: True when the AI failed and the priority is the default one }
         status:
           allOf:
             - $ref: '#/components/schemas/VisitStatus'
@@ -2364,6 +2484,7 @@ components:
             verifiedAt: { type: string, format: date-time, nullable: true }
             uploadedViews:
               type: array
+              description: Without the views that must be taken again
               items: { $ref: '#/components/schemas/View' }
             analysisStatus: { $ref: '#/components/schemas/AnalysisStatus' }
             hold:
@@ -2374,6 +2495,19 @@ components:
                 reason: { type: string }
                 reportedAt: { type: string, format: date-time }
                 reportedBy: { type: string, example: Omar Nabil }
+            remindedAt: { type: string, format: date-time, nullable: true, description: When the doctor reminded radiology }
+            retake:
+              type: object
+              nullable: true
+              description: Set while radiology has to take some views again
+              properties:
+                views:
+                  type: array
+                  description: The views still to be uploaded again
+                  items: { $ref: '#/components/schemas/View' }
+                reason: { type: string, example: The AP view is blurred }
+                requestedAt: { type: string, format: date-time }
+                requestedBy: { type: string, example: Dr. Karim Adel }
     XrayImage:
       type: object
       properties:

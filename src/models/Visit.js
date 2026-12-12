@@ -27,12 +27,13 @@ const visitSchema = baseSchema({
   createdBy: ref('User', { required: true }),
   assignedDoctor: ref('User', { default: null }),
 
-  // All empty until the AI result arrives. priorityAnalysis is the result that set them.
+  // All empty until the AI answers or fails. priorityAnalysis is the analysis that set them.
   priority: { type: String, enum: [...PRIORITIES, null], default: null },
   priorityAnalysis: ref('Analysis', { default: null }),
   prioritySetAt: { type: Date, default: null },
   dueAt: { type: Date, default: null },
   maxWaitMinutes: { type: Number, default: null },
+  aiUnavailable: { type: Boolean, default: false }, // the AI failed, so the priority is the default one
   fairnessApplied: { type: Boolean, default: false },
   overdueAt: { type: Date, default: null }, // when the staff were told that dueAt passed
 
@@ -42,7 +43,7 @@ const visitSchema = baseSchema({
   timeline: [timelineEventSchema],
 });
 
-// Only an AI result sets the priority, and it sets all the fields together.
+// Only the analysis sets the priority (its result, or the default when it failed), and it sets all the fields together.
 visitSchema.pre('validate', function priorityComesFromTheAi() {
   const together = [this.priority, this.priorityAnalysis, this.prioritySetAt, this.dueAt, this.maxWaitMinutes];
   const filled = together.filter((value) => value !== null && value !== undefined).length;

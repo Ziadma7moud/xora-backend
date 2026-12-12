@@ -69,7 +69,8 @@ export async function register(fields, user) {
 
 export async function getFile(id, role) {
   const patient = await findPatient(id);
-  return role === 'radiographer' ? toPatientLimited(patient) : toPatient(patient);
+  if (role === 'radiographer') return toPatientLimited(patient);
+  return toPatient(patient, { clinical: role === 'doctor' });
 }
 
 export async function update(id, changes, nationalId, user) {
@@ -82,6 +83,19 @@ export async function update(id, changes, nationalId, user) {
   await patient.save();
   await logActivity(user, 'patients', `Edited patient ${patient.patientCode}`);
   return toPatient(patient);
+}
+
+// The doctor may not touch the registration data here: the controller picks the fields.
+export async function updateMedicalHistory(id, changes, user) {
+  const patient = await findPatient(id);
+  if (!Object.keys(changes).length) throw ApiError.validation('Send at least one field');
+  if (changes.pregnancyStatus && patient.gender === 'male') {
+    throw ApiError.validation('pregnancyStatus does not apply to this patient', { pregnancyStatus: 'invalid' });
+  }
+  patient.set(changes);
+  await patient.save();
+  await logActivity(user, 'patients', `Edited the medical history of patient ${patient.patientCode}`);
+  return toPatient(patient, { clinical: true });
 }
 
 export async function visitHistory(id) {

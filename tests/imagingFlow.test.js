@@ -385,7 +385,7 @@ describe('when the AI fails', () => {
     return { ...made, analysis: await settled(made.request.id) };
   }
 
-  test('retries once, then keeps the visit in ai_processing with the error', async () => {
+  test('retries once, then queues the patient as urgent, marked "AI unavailable"', async () => {
     ai.reply = broken;
     const { visit, request, analysis } = await failed();
 
@@ -395,11 +395,14 @@ describe('when the AI fails', () => {
     assert.equal(analysis.suspicion, null);
 
     const saved = await Visit.findById(visit._id);
-    assert.equal(saved.status, 'ai_processing');
-    assert.equal(saved.priority, null);
+    assert.equal(saved.status, 'waiting_doctor');
+    assert.equal(saved.priority, 'urgent');
+    assert.equal(saved.aiUnavailable, true);
+    assert.equal(saved.dueAt - saved.prioritySetAt, 15 * 60_000);
+    assert.equal(saved.assignedDoctor, null);
     assert.equal(saved.timeline.at(-1).event, 'ai_failed');
     assert.equal((await ImagingRequest.findById(request.id)).status, 'failed');
-    for (const who of ['radiographer', 'admin']) {
+    for (const who of ['radiographer', 'admin', 'doctor']) {
       assert.ok(await Notification.exists({ user: as[who].user._id, type: 'analysis_failed' }), who);
     }
   });
@@ -432,7 +435,7 @@ describe('when the AI fails', () => {
     }
   });
 
-  for (const who of ['radiographer', 'admin']) {
+  for (const who of ['radiographer', 'admin', 'doctor']) {
     test(`the ${who} can retry`, async () => {
       ai.reply = broken;
       const { visit, request } = await failed();
@@ -446,6 +449,7 @@ describe('when the AI fails', () => {
       const saved = await Visit.findById(visit._id);
       assert.equal(saved.status, 'waiting_doctor');
       assert.equal(saved.priority, 'urgent');
+      assert.equal(saved.aiUnavailable, false);
     });
   }
 
@@ -454,7 +458,7 @@ describe('when the AI fails', () => {
     assertError(await retry(request.id), 409, 'CONFLICT');
     assertError(await retry(UNKNOWN_ID), 404, 'NOT_FOUND');
     assertInvalid(await call('POST', `/imaging-requests/${request.id}/analysis/retry?x=1`, by('radiographer')));
-    for (const who of ['receptionist', 'doctor', 'patient']) assertForbidden(await retry(request.id, who));
+    for (const who of ['receptionist', 'patient']) assertForbidden(await retry(request.id, who));
   });
 
   test('an analysis cut off by a restart runs again', async () => {

@@ -10,10 +10,24 @@ const EDITABLE = [
   'emergencyContact',
   'allergies',
   'medicalConditions',
+  'address',
 ];
 
+const MEDICAL_HISTORY = [
+  'bloodType',
+  'currentMedications',
+  'pregnancyStatus',
+  'address',
+  'pastSurgeries',
+  'familyHistory',
+  'smoking',
+];
+
+const pick = (body, keys) =>
+  Object.fromEntries(keys.filter((key) => body[key] !== undefined).map((key) => [key, body[key]]));
+
 function editableFields(body) {
-  const fields = Object.fromEntries(EDITABLE.filter((key) => body[key] !== undefined).map((key) => [key, body[key]]));
+  const fields = pick(body, EDITABLE);
   if (fields.emergencyContact) {
     const { name, phone } = fields.emergencyContact;
     fields.emergencyContact = { name, phone };
@@ -38,6 +52,11 @@ export async function getOne(req, res) {
 export async function update(req, res) {
   const { nationalId } = req.body;
   sendOk(res, await service.update(req.params.id, editableFields(req.body), nationalId, req.auth.user));
+}
+
+export async function updateMedicalHistory(req, res) {
+  const changes = pick(req.body, MEDICAL_HISTORY);
+  sendOk(res, await service.updateMedicalHistory(req.params.id, changes, req.auth.user));
 }
 
 export async function registrationForm(req, res) {

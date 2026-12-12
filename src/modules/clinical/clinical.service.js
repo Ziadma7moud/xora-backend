@@ -29,6 +29,7 @@ import { saveVisit, timelineEvent } from '../../services/visitChanges.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { escapeRegex } from '../../utils/escapeRegex.js';
 import { withLock } from '../../utils/lock.js';
+import { clearAlerts } from '../imaging/alerts.service.js';
 import { notify } from '../notifications/notifications.service.js';
 import { savePrescriptionPdf, saveReportPdf } from './clinical.pdf.js';
 
@@ -180,6 +181,8 @@ export function complete(visitId, user) {
     await saveVisit(visit, CASE_STATUSES);
     await report.save();
     await prescription?.save();
+    // A failed analysis needs no retry any more.
+    await clearAlerts(...(await ImagingRequest.distinct('_id', { visitId: visit._id })));
 
     await notifyPatient(visit, 'completed');
     await notifyPatient(visit, 'documents_ready');
@@ -222,7 +225,7 @@ export async function getCase(visitId) {
 
   return {
     visit: await toVisit(visit),
-    patient: await toPatient(patient),
+    patient: await toPatient(patient, { clinical: true }),
     imagingRequests: await toImagingRequests(requests),
     images: await toXrayImages(images),
     analysis: analysis ? toAnalysis(analysis) : null,

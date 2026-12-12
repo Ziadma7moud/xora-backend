@@ -54,6 +54,7 @@ function toQueueItem(visit, position, chosenByFairness) {
     visitCode: visit.visitCode,
     patient: { name: patient.fullName, age: patient.age, gender: patient.gender },
     priority: visit.priority,
+    aiUnavailable: visit.aiUnavailable,
     status: visit.status,
     arrivalTime: visit.arrivalTime,
     dueAt: visit.dueAt,

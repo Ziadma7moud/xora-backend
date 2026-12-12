@@ -63,6 +63,8 @@ AI again. After a doctor takes the case it answers 409 `CONFLICT`.
 
 ## 7. A failed analysis
 
+- A failure no longer blocks the case: the visit is queued as `urgent` with `aiUnavailable`, and the
+  doctor may retry (see [CONTRACT_CHANGES.md](CONTRACT_CHANGES.md)).
 - "Escalate to admin" and "Report mismatch" now have endpoints (see
   [CONTRACT_CHANGES.md](CONTRACT_CHANGES.md)). The Figma screens have no reason field, so the
   front-end writes the reason from what the screen shows.

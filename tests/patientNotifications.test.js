@@ -174,12 +174,12 @@ describe('patient notifications', () => {
     assert.deepEqual(await titles(), [XRAY, ANALYSIS, WAITING]);
   });
 
-  test('say "waiting for the doctor" only once the analysis works', async () => {
+  test('say "waiting for the doctor" after an AI failure too, and not again after a retry', async () => {
     aiWorks = false;
     const request = await orderXray(await quietVisit());
     await upload(request);
     assert.equal((await analysed(request)).status, 'failed');
-    assert.deepEqual(await titles(), [XRAY, ANALYSIS]);
+    assert.deepEqual(await titles(), [XRAY, ANALYSIS, WAITING]);
 
     aiWorks = true;
     assertOk(await post(`/imaging-requests/${request.id}/analysis/retry`, 'radiographer'));

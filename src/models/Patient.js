@@ -1,5 +1,5 @@
 import { Schema, model } from 'mongoose';
-import { GENDERS, NATIONAL_ID_PATTERN, PHONE_PATTERN } from '../constants/enums.js';
+import { BLOOD_TYPES, GENDERS, NATIONAL_ID_PATTERN, PHONE_PATTERN, PREGNANCY_STATUSES, SMOKING } from '../constants/enums.js';
 import { baseSchema } from './baseSchema.js';
 
 const emergencyContactSchema = new Schema(
@@ -21,6 +21,15 @@ const patientSchema = baseSchema({
   emergencyContact: { type: emergencyContactSchema, required: true },
   allergies: { type: String, trim: true },
   medicalConditions: { type: String, trim: true },
+  address: { type: String, trim: true },
+
+  // Filled in by a doctor, and sent to doctors only.
+  bloodType: { type: String, enum: [...BLOOD_TYPES, null] },
+  currentMedications: { type: String, trim: true },
+  pregnancyStatus: { type: String, enum: [...PREGNANCY_STATUSES, null] },
+  pastSurgeries: { type: String, trim: true },
+  familyHistory: { type: String, trim: true },
+  smoking: { type: String, enum: [...SMOKING, null] },
 
   // Patient app
   appActivated: { type: Boolean, default: false },

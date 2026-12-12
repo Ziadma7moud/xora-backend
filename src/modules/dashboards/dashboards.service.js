@@ -55,8 +55,7 @@ async function uploadedToday() {
 export async function radiology(user) {
   const cancelled = await Visit.distinct('_id', { status: 'cancelled' });
   const [pending, uploads, alerts, average] = await Promise.all([
-    ImagingRequest.find({ status: { $in: ['pending', 'verified'] }, visitId: { $nin: cancelled } })
-      .sort({ requestedAt: 1, _id: 1 }),
+    ImagingRequest.longestWaiting({ status: { $in: ['pending', 'verified'] }, visitId: { $nin: cancelled } }),
     uploadedToday(),
     // "Upload alerts": unread problems with an imaging request (interrupted upload, overdue
     // request, failed AI).
@@ -77,8 +76,8 @@ export async function doctor() {
     getQueue('ready'),
     Visit.distinct('_id', { status: { $in: READY_STATUSES } }),
   ]);
-  // Analyzed X-rays whose case is still open.
-  const reviews = await ImagingRequest.find({ status: 'analyzed', visitId: { $in: ready } })
+  // X-rays to review in a case that is still open. After an AI failure the doctor reads them alone.
+  const reviews = await ImagingRequest.find({ status: { $in: ['analyzed', 'failed'] }, visitId: { $in: ready } })
     .sort({ requestedAt: 1, _id: 1 });
   return {
     queueTop: queue.items.slice(0, QUEUE_TOP),

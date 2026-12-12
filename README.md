@@ -28,7 +28,7 @@ Use two terminals:
 
 | Command | What it runs | Address |
 | --- | --- | --- |
-| `npm run dev` | The API. Restarts when you save a file (`npm start` does not) | http://localhost:5000/api |
+| `npm run dev` | The API. Restarts when you save a file in `src` (`npm start` does not) | http://localhost:5000/api |
 | `npm run ai:mock` | The fake AI service | http://localhost:4020 |
 
 Check the API: open http://localhost:5000/api/health.
@@ -159,6 +159,7 @@ All paths start with `/api`.
 | Patients | `GET /patients`, `POST /patients` | receptionist, doctor (register: receptionist only) |
 | | `GET /patients/{id}` | receptionist, doctor, radiographer (limited fields) |
 | | `PATCH /patients/{id}` | receptionist |
+| | `PATCH /patients/{id}/medical-history` | doctor |
 | | `GET /patients/{id}/registration-form` (PDF) | receptionist |
 | | `GET /patients/{id}/visits` | receptionist, doctor |
 | Visits | `GET /visits`, `POST /visits` | receptionist, doctor (open: receptionist only) |
@@ -170,7 +171,8 @@ All paths start with `/api`.
 | | `GET /imaging-requests` (history: `?uploadedBy=me`) | radiographer |
 | | `GET /imaging-requests/{id}`, `GET /imaging-requests/{id}/analysis` | radiographer, doctor |
 | | `POST /imaging-requests/{id}/verify`, `/images` | radiographer |
-| | `POST /imaging-requests/{id}/analysis/retry` | radiographer, admin |
+| | `POST /imaging-requests/{id}/analysis/retry` | radiographer, admin, doctor |
+| | `POST /imaging-requests/{id}/notify-radiology`, `POST /imaging-requests/{id}/new-image` | doctor |
 | | `POST /imaging-requests/{id}/mismatch`, `/analysis/escalate` | radiographer |
 | | `DELETE /images/{id}` | radiographer |
 | | `GET /visits/{id}/images` | doctor, radiographer |
@@ -232,7 +234,7 @@ A case is overdue when `dueAt` is before `serverTime`. The API also sends a `vis
 3. After the last view, the visit becomes `ai_processing` and the API calls the AI service in the background. Poll `GET /imaging-requests/{id}/analysis`.
 4. The result sets the priority and due time, and the visit becomes `waiting_doctor`.
 
-If the AI fails twice (each call waits up to 30 seconds), the analysis and the request become `failed` and the visit stays in `ai_processing`. `analysis.error` says why. `POST /imaging-requests/{id}/analysis/retry` runs it again.
+If the AI fails twice (each call waits up to 30 seconds), the analysis and the request become `failed`, and the visit goes to the doctor queue as `urgent` with `aiUnavailable: true`. `analysis.error` says why. `POST /imaging-requests/{id}/analysis/retry` runs it again.
 
 Each upload may carry `side` and `technicianNote`. The doctor reads them with the images.
 

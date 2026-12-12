@@ -24,6 +24,30 @@ const imagingRequestSchema = baseSchema({
   holdReason: { type: String, default: null },
   holdAt: { type: Date, default: null },
   holdBy: ref('User', { default: null }),
+  remindedAt: { type: Date, default: null }, // when the doctor reminded radiology
+  // Views the doctor wants taken again. Each upload takes its view off the list.
+  retakeViews: [{ type: String, enum: VIEWS }],
+  retakeReason: { type: String, default: null },
+  retakeAt: { type: Date, default: null },
+  retakeBy: ref('User', { default: null }),
+});
+
+// Longest waiting first. A request the doctor sent back waits from that moment.
+imagingRequestSchema.statics.longestWaiting = async function longestWaiting(filter, { skip = 0, limit } = {}) {
+  const found = await this.aggregate([
+    { $match: filter },
+    { $set: { waitingSince: { $ifNull: ['$retakeAt', '$requestedAt'] } } },
+    { $sort: { waitingSince: 1, _id: 1 } },
+    { $skip: skip },
+    ...(limit ? [{ $limit: limit }] : []),
+    { $unset: 'waitingSince' },
+  ]);
+  return found.map((request) => this.hydrate(request));
+};
+
+// Waiting since `time` or longer.
+imagingRequestSchema.statics.waitingSince = (time) => ({
+  $or: [{ retakeAt: null, requestedAt: { $lte: time } }, { retakeAt: { $lte: time } }],
 });
 
 imagingRequestSchema.index({ status: 1, requestedAt: 1 });

@@ -5,7 +5,7 @@ Put it in the repo at `docs/api/`.
 
 | File | What it is | Who uses it |
 | --- | --- | --- |
-| `openapi.yaml` | The main API (75 endpoints): staff dashboard + patient app | Everyone |
+| `openapi.yaml` | The main API (91 endpoints): staff dashboard + patient app | Everyone |
 | `ai-service.yaml` | The internal AI service (`/health`, `/predict`) | Back-end C + AI |
 
 ## 1. Read it

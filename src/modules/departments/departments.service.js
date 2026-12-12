@@ -36,13 +36,15 @@ const CARDS = {
 
   async radiographer() {
     const cancelled = await Visit.distinct('_id', { status: 'cancelled' });
+    // A case completed without the AI needs no retry any more.
+    const closed = [...cancelled, ...(await Visit.distinct('_id', { status: 'completed', aiUnavailable: true }))];
     const waiting = { status: { $in: ['pending', 'verified'] }, visitId: { $nin: cancelled } };
     const lateSince = new Date(Date.now() - IMAGING_OVERDUE_MINUTES * 60_000);
     const [pending, overdue, processing, failed] = await Promise.all([
       ImagingRequest.countDocuments(waiting),
-      ImagingRequest.countDocuments({ ...waiting, requestedAt: { $lte: lateSince } }),
+      ImagingRequest.countDocuments({ ...waiting, ...ImagingRequest.waitingSince(lateSince) }),
       Analysis.countDocuments({ status: 'processing' }),
-      ImagingRequest.countDocuments({ status: 'failed', visitId: { $nin: cancelled } }),
+      ImagingRequest.countDocuments({ status: 'failed', visitId: { $nin: closed } }),
     ]);
     return {
       metrics: [metric('Pending X-rays', pending), metric('AI processing', processing), metric('AI failed', failed)],

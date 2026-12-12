@@ -10,6 +10,10 @@ export const WAIT_MINUTES = Object.freeze({ critical: 0, urgent: 15, normal: 30 
 // After this many critical cases in a row, the longest-waiting case goes next.
 export const FAIRNESS_QUOTA = 3;
 
+// A patient whose AI analysis failed still needs a doctor. This is their priority until a retry
+// gives a real one.
+export const AI_UNAVAILABLE_PRIORITY = 'urgent';
+
 export const AI_TIMEOUT_MS = 30_000;
 
 // With a priority, a visit in one of these is "ready" in the queue. Every other open visit is

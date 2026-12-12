@@ -29,8 +29,8 @@ export async function toUser(user) {
   };
 }
 
-// Contract schema: Patient
-export async function toPatient(patient) {
+// Contract schema: Patient. `clinical` adds what only a doctor may see.
+export async function toPatient(patient, { clinical = false } = {}) {
   const openVisit = await Visit.exists({ patient: patient._id, status: { $in: OPEN_VISIT_STATUSES } });
   return {
     id: patient.id,
@@ -44,6 +44,15 @@ export async function toPatient(patient) {
     emergencyContact: { name: patient.emergencyContact.name, phone: patient.emergencyContact.phone },
     allergies: patient.allergies,
     medicalConditions: patient.medicalConditions,
+    address: patient.address || undefined,
+    ...(clinical && {
+      bloodType: patient.bloodType || undefined,
+      currentMedications: patient.currentMedications || undefined,
+      pregnancyStatus: patient.pregnancyStatus || undefined,
+      pastSurgeries: patient.pastSurgeries || undefined,
+      familyHistory: patient.familyHistory || undefined,
+      smoking: patient.smoking || undefined,
+    }),
     hasOpenVisit: Boolean(openVisit),
     isIncomplete: patient.isIncomplete,
     appActivated: patient.appActivated,
@@ -95,6 +104,7 @@ export async function toVisitSummaries(visits) {
     arrivalTime: visit.arrivalTime,
     status: visit.status,
     priority: visit.priority,
+    aiUnavailable: visit.aiUnavailable,
     dueAt: visit.dueAt,
     assignedDoctor: visit.assignedDoctor
       ? { id: visit.assignedDoctor.id, name: visit.assignedDoctor.name }
@@ -127,7 +137,7 @@ export async function toVisit(visit, { limitedPatient = false } = {}) {
 export async function toImagingRequests(requests) {
   await Promise.all(
     requests.map((r) =>
-      r.populate([{ path: 'patient' }, { path: 'visitId' }, { path: 'requestedBy' }, { path: 'holdBy' }]),
+      r.populate([{ path: 'patient' }, { path: 'visitId' }, { path: 'requestedBy' }, { path: 'holdBy' }, { path: 'retakeBy' }]),
     ),
   );
   const ids = requests.map((r) => r._id);
@@ -141,6 +151,7 @@ export async function toImagingRequests(requests) {
     const analysis = analyses.find((a) => a.imagingRequestId.equals(request._id));
     // The wait ends when the images are in.
     const isWaiting = ['pending', 'verified'].includes(request.status);
+    const waitingSince = request.retakeAt ?? request.requestedAt;
     const waitedUntil = isWaiting ? Date.now() : (own.at(-1)?.uploadedAt.getTime() ?? Date.now());
     return {
       id: request.id,
@@ -156,12 +167,21 @@ export async function toImagingRequests(requests) {
       status: request.status,
       requestedBy: request.requestedBy?.name,
       requestedAt: request.requestedAt,
-      waitingMinutes: Math.max(0, Math.floor((waitedUntil - request.requestedAt.getTime()) / 60_000)),
+      waitingMinutes: Math.max(0, Math.floor((waitedUntil - waitingSince.getTime()) / 60_000)),
       verifiedAt: request.verifiedAt,
-      uploadedViews: own.map((image) => image.view),
+      uploadedViews: own.map((image) => image.view).filter((view) => !request.retakeViews.includes(view)),
       analysisStatus: analysis?.status ?? 'pending',
       hold: request.holdAt
         ? { reason: request.holdReason, reportedAt: request.holdAt, reportedBy: request.holdBy?.name }
+        : null,
+      remindedAt: request.remindedAt,
+      retake: request.retakeAt
+        ? {
+            views: [...request.retakeViews],
+            reason: request.retakeReason,
+            requestedAt: request.retakeAt,
+            requestedBy: request.retakeBy?.name,
+          }
         : null,
     };
   });

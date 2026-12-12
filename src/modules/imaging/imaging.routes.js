@@ -8,6 +8,8 @@ imagingRequestRoutes.get('/', controller.list);
 imagingRequestRoutes.get('/:id', controller.getOne);
 imagingRequestRoutes.post('/:id/verify', controller.verify);
 imagingRequestRoutes.post('/:id/mismatch', controller.reportMismatch);
+imagingRequestRoutes.post('/:id/notify-radiology', controller.notifyRadiology);
+imagingRequestRoutes.post('/:id/new-image', controller.requestNewImage);
 imagingRequestRoutes.post('/:id/images', controller.upload);
 imagingRequestRoutes.get('/:id/analysis', controller.getAnalysis);
 imagingRequestRoutes.post('/:id/analysis/retry', controller.retryAnalysis);

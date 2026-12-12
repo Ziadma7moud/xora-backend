@@ -33,7 +33,7 @@ export async function flagOverdueImaging(now = new Date()) {
   const closed = await Visit.distinct('_id', { status: { $in: CLOSED_VISIT_STATUSES } });
   const late = await ImagingRequest.find({
     status: { $in: ['pending', 'verified'] },
-    requestedAt: { $lte: new Date(now.getTime() - IMAGING_OVERDUE_MINUTES * 60_000) },
+    ...ImagingRequest.waitingSince(new Date(now.getTime() - IMAGING_OVERDUE_MINUTES * 60_000)),
     overdueAt: null,
     holdAt: null, // on hold: radiology is waiting for the record to be fixed
     visitId: { $nin: closed },

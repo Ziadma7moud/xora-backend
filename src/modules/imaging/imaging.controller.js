@@ -1,5 +1,6 @@
 import { sendCreated, sendNoContent, sendOk } from '../../utils/respond.js';
 import * as analysis from './analysis.service.js';
+import * as actions from './doctorActions.service.js';
 import * as service from './imaging.service.js';
 
 export async function order(req, res) {
@@ -27,6 +28,14 @@ export async function upload(req, res) {
 
 export async function reportMismatch(req, res) {
   sendOk(res, await service.reportMismatch(req.params.id, req.body.reason, req.auth.user));
+}
+
+export async function notifyRadiology(req, res) {
+  sendOk(res, await actions.notifyRadiology(req.params.id, req.auth.user));
+}
+
+export async function requestNewImage(req, res) {
+  sendOk(res, await actions.requestNewImage(req.params.id, req.body, req.auth.user));
 }
 
 export async function escalateAnalysis(req, res) {

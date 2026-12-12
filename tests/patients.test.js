@@ -4,7 +4,7 @@ import {
 } from './helpers.js';
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, test } from 'node:test';
-import { Patient } from '../src/models/index.js';
+import { ActivityLog, Patient } from '../src/models/index.js';
 
 let as;
 before(startApi);
@@ -198,5 +198,74 @@ describe('GET /patients/{id}/visits', () => {
     for (const role of ['radiographer', 'admin', 'patient']) {
       assertForbidden(await history(as.patient.patient.id, role));
     }
+  });
+});
+
+describe('PATCH /patients/{id}/medical-history', () => {
+  const HISTORY = {
+    bloodType: 'A+',
+    currentMedications: 'Levothyroxine 50 mcg daily',
+    pregnancyStatus: 'not_pregnant',
+    address: 'Nasr City, Cairo',
+    pastSurgeries: 'Appendectomy (2012)',
+    familyHistory: 'Diabetes (father)',
+    smoking: 'non_smoker',
+  };
+  const edit = (id, body, who = 'doctor') => call('PATCH', `/patients/${id}/medical-history`, by(who, body));
+  const read = async (id, who) => assertOk(await call('GET', `/patients/${id}`, by(who)));
+
+  test('the doctor fills it in and the activity log records it', async () => {
+    const patient = await makePatient();
+    const empty = await read(patient.id, 'doctor');
+    for (const key of Object.keys(HISTORY)) assert.ok(!(key in empty), `${key} is left out while empty`);
+
+    const saved = assertOk(await edit(patient.id, HISTORY));
+    for (const [key, value] of Object.entries(HISTORY)) assert.equal(saved[key], value);
+    assert.equal((await read(patient.id, 'doctor')).smoking, 'non_smoker');
+    const log = await ActivityLog.findOne({ user: as.doctor.user._id });
+    assert.equal(log.action, `Edited the medical history of patient ${patient.patientCode}`);
+  });
+
+  test('changes only what is sent; an empty value clears a field', async () => {
+    const patient = await makePatient(HISTORY);
+    const saved = assertOk(await edit(patient.id, { bloodType: null, familyHistory: '' }));
+    assert.ok(!('bloodType' in saved));
+    assert.ok(!('familyHistory' in saved));
+    assert.equal(saved.pastSurgeries, HISTORY.pastSurgeries);
+  });
+
+  test('cannot change the registration data', async () => {
+    const patient = await makePatient();
+    const saved = assertOk(await edit(patient.id, { smoking: 'smoker', fullName: 'Someone Else', phone: '01000000000' }));
+    assert.equal(saved.fullName, patient.fullName);
+    assert.equal(saved.phone, patient.phone);
+  });
+
+  test('rejects wrong values', async () => {
+    const patient = await makePatient();
+    for (const body of [{}, { bloodType: 'C+' }, { smoking: 'sometimes' }, { address: 'x'.repeat(201) }, { fullName: 'A B' }]) {
+      assertInvalid(await edit(patient.id, body));
+    }
+    const man = await makePatient({ gender: 'male' });
+    assert.ok(assertInvalid(await edit(man.id, { pregnancyStatus: 'pregnant' })).fields.pregnancyStatus);
+    assertError(await edit('6660a2c1f1e2a3b4c5d6e7f8', { smoking: 'smoker' }), 404, 'NOT_FOUND');
+  });
+
+  test('only doctors edit and read it; reception keeps the address', async () => {
+    const patient = await makePatient(HISTORY);
+    for (const role of ['receptionist', 'radiographer', 'admin', 'patient']) {
+      assertForbidden(await edit(patient.id, { smoking: 'smoker' }, role));
+    }
+    const forReception = await read(patient.id, 'receptionist');
+    assert.equal(forReception.address, HISTORY.address);
+    for (const key of Object.keys(HISTORY).filter((k) => k !== 'address')) assert.ok(!(key in forReception), key);
+    assert.ok(!('address' in (await read(patient.id, 'radiographer'))));
+  });
+
+  test('reception can give the address at registration and edit it', async () => {
+    const made = assertOk(await call('POST', '/patients', reception(patientInput({ address: 'Dokki, Giza' }))), 201);
+    assert.equal(made.address, 'Dokki, Giza');
+    const edited = assertOk(await call('PATCH', `/patients/${made.id}`, reception({ address: 'Maadi, Cairo' })));
+    assert.equal(edited.address, 'Maadi, Cairo');
   });
 });

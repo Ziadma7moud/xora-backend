@@ -20,22 +20,22 @@ const FIRST_EXAM_STATUSES = ['registered', 'called', 'in_review'];
 // A view can be replaced after the AI started, until a doctor takes the case for review.
 const REPLACEABLE_STATUSES = ['ai_processing', 'waiting_doctor'];
 
-const invalid = (field, problem, message = `${field} ${problem}`) =>
+export const invalid = (field, problem, message = `${field} ${problem}`) =>
   ApiError.validation(message, { [field]: problem });
 
-async function findRequest(id) {
+export async function findRequest(id) {
   const request = await ImagingRequest.findById(id);
   if (!request) throw ApiError.notFound('Imaging request not found');
   return request;
 }
 
-async function findOpenVisit(id) {
+export async function findOpenVisit(id) {
   const visit = await Visit.findById(id);
   if (CLOSED_VISIT_STATUSES.includes(visit.status)) throw ApiError.conflict('This visit is already closed');
   return visit;
 }
 
-async function toData(request) {
+export async function toData(request) {
   const [data] = await toImagingRequests([request]);
   return data;
 }
@@ -95,8 +95,9 @@ export async function order(visitId, input, user) {
   return toData(request);
 }
 
-// Longest waiting first. The work list leaves out cancelled visits; the history
-// (uploadedBy=me) keeps them, because the upload did happen.
+// Longest waiting first. The work list leaves out cancelled visits and cases completed
+// without the AI (a retry is of no use any more); the history (uploadedBy=me) keeps them, because
+// the upload did happen.
 export async function list(query, user) {
   const { page, limit, skip } = paging(query);
   const filter = {};
@@ -105,11 +106,15 @@ export async function list(query, user) {
     if (query.uploadedBy !== 'me') throw invalid('uploadedBy', 'must be "me"', 'uploadedBy must be "me"');
     filter._id = { $in: await XrayImage.distinct('imagingRequestId', { uploadedBy: user._id }) };
   } else {
-    filter.visitId = { $nin: await Visit.distinct('_id', { status: 'cancelled' }) };
+    filter.visitId = {
+      $nin: await Visit.distinct('_id', {
+        $or: [{ status: 'cancelled' }, { status: 'completed', aiUnavailable: true }],
+      }),
+    };
   }
 
   const [found, total] = await Promise.all([
-    ImagingRequest.find(filter).sort({ requestedAt: 1, _id: 1 }).skip(skip).limit(limit),
+    ImagingRequest.longestWaiting(filter, { skip, limit }),
     ImagingRequest.countDocuments(filter),
   ]);
   return { items: await toImagingRequests(found), meta: { page, limit, total } };
@@ -235,6 +240,7 @@ export function upload(id, file, { view, side, technicianNote }, user) {
         prioritySetAt: null,
         dueAt: null,
         maxWaitMinutes: null,
+        aiUnavailable: false,
         fairnessApplied: false,
         overdueAt: null,
       });
@@ -268,7 +274,13 @@ export function upload(id, file, { view, side, technicianNote }, user) {
     await logActivity(user, 'imaging', `Uploaded the ${view} X-ray of visit ${visit.visitCode}`);
 
     const uploaded = await XrayImage.distinct('view', { imagingRequestId: request._id });
-    if (request.views.every((v) => uploaded.includes(v))) await startAnalysis(request, visit, user);
+    if (request.retakeViews.includes(view)) {
+      request.retakeViews = request.retakeViews.filter((v) => v !== view);
+      if (!request.retakeViews.length) request.set({ retakeReason: null, retakeAt: null, retakeBy: null });
+      await request.save();
+    }
+    const complete = !request.retakeViews.length && request.views.every((v) => uploaded.includes(v));
+    if (complete) await startAnalysis(request, visit, user);
     // Also true when a replaced image sends a waiting patient back to the analysis.
     if (visit.status === 'ai_processing' && statusBefore !== 'ai_processing') {
       await notifyPatient(visit, 'under_analysis');

@@ -82,7 +82,7 @@ export async function getDetails(id, role) {
   if (!visit) throw ApiError.notFound('Visit not found');
   const data = await toVisit(visit, { limitedPatient: ['radiographer', 'admin'].includes(role) });
   if (role !== 'admin') return data;
-  return { ...data, reasonForVisit: undefined, priority: null, maxWaitMinutes: null, disposition: null, cancelReason: null };
+  return { ...data, reasonForVisit: undefined, priority: null, aiUnavailable: undefined, maxWaitMinutes: null, disposition: null, cancelReason: null };
 }
 
 export async function cancel(id, reason, user) {

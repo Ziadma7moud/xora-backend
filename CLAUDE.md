@@ -23,16 +23,37 @@ The React front-end lives in a separate repo and is built against `docs/api/open
 2. The doctor does a first exam and, only if needed, orders an X-ray (`waiting_xray`).
 3. The radiographer uploads every requested view (`ai_processing`).
 4. The AI service returns a suspicion score. The back-end sets `priority` and `dueAt` (`waiting_doctor`).
+   If the AI fails, the visit goes to `waiting_doctor` all the same: see "When the AI fails".
 5. The doctor reviews, writes diagnosis, report and prescription, and completes the visit (`completed`).
 
 If no X-ray is needed, the doctor completes the visit with no priority.
 
 ## Rules
 
-- There is no priority before the AI result. Only the AI result sets priority.
+- There is no priority before the AI answers or fails. Nobody sets it by hand.
 - Suspicion >= 70 is `critical` (0 min), >= 40 is `urgent` (15 min), anything else is `normal` (30 min).
 - Fairness quota: after 3 critical cases in a row, the next slot goes to the longest-waiting case.
 - These numbers live in `src/constants/rules.js`. Do not repeat them elsewhere.
+
+## When the AI fails
+
+An AI failure never blocks the doctor (`analysis.service.js`).
+
+- The visit enters the doctor queue with priority `urgent` (`AI_UNAVAILABLE_PRIORITY`, 15 min) and `aiUnavailable: true`. The doctor, the uploader and, if the setting is on, the admins are notified.
+- The doctor diagnoses and completes the case as usual. There is no AI result, so `aiComparison` is not asked for.
+- The doctor (also the radiographer or the admin) may retry. The case stays open and keeps its place meanwhile. A result sets the real priority and clears `aiUnavailable`; another failure changes nothing.
+
+## Doctor and radiology
+
+Each of these notifies radiology and writes the activity log. All refuse (409) a case that another doctor has.
+
+- **Notify radiology** (`/notify-radiology`): a reminder before the upload. `remindedAt` makes it safe to repeat.
+- **Request new image** (`/new-image`): the request goes back to `pending` with `retakeViews`, the visit to `waiting_xray`, and the AI result and priority are cleared. Old images stay until the new upload replaces them. The AI runs when no `retakeViews` are left.
+- **Request analysis**: `/analysis/retry`, called by the doctor.
+
+## Medical history
+
+Blood type, medications, pregnancy, surgeries, family history and smoking are edited by doctors only (`PATCH /patients/{id}/medical-history`) and sent to doctors only (`toPatient(patient, { clinical: true })`). The address is also open to reception.
 
 ## Queue
 
@@ -122,4 +143,5 @@ Each operation's `x-roles` in the contract decides who may call it. `src/middlew
 - Step 6, patient app: the 21 `/patient/` endpoints besides auth, and picking a patient on a shared phone. Done.
 - The patient app module takes the patient from the token, never from the request, and filters every query by it.
 - Step 7, real screen data: registration form PDF, Cairo day, average analysis time, side and technician note, mismatch and escalate endpoints, staff ID, shift and password date. Done.
+- Step 8, working without the AI: `aiUnavailable`, doctor retry, notify radiology, new image, medical history. Done.
 - A change of visit status tells the patient: call `notifyPatient` (`src/services/patientNotifications.js`) after the save.
