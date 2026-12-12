@@ -97,5 +97,6 @@ export async function admin(user) {
     alerts: alerts.map(toNotification),
     staffByRole: Object.fromEntries(STAFF_ROLES.map((role) => [role, countOf(role)])),
     recentActivity: activity.map(toActivityLog),
+    lockedAccounts: await User.countDocuments({ lockedUntil: { $gt: new Date() } }),
   };
 }

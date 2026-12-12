@@ -1,6 +1,13 @@
 import { model } from 'mongoose';
-import { MAX_AI_RETRIES } from '../constants/rules.js';
+import { schemas } from '../config/openapi.js';
+import { MAX_AI_RETRIES, SECURITY_DEFAULTS } from '../constants/rules.js';
 import { baseSchema } from './baseSchema.js';
+
+// A whole number in the range the contract allows for this security setting.
+const securityNumber = (name) => {
+  const { minimum, maximum } = schemas.SecuritySettings.properties[name];
+  return { type: Number, default: SECURITY_DEFAULTS[name], min: minimum, max: maximum };
+};
 
 // A single document. The read-only settings (waits, quota, thresholds) are in constants/rules.js.
 const settingsSchema = baseSchema({
@@ -18,6 +25,7 @@ const settingsSchema = baseSchema({
   security: {
     // Postponed by the team: always off, whatever is sent.
     adminTwoStep: { type: Boolean, default: false, set: () => false },
+    ...Object.fromEntries(Object.keys(SECURITY_DEFAULTS).map((name) => [name, securityNumber(name)])),
   },
   notifications: {
     lockedAccountEmail: { type: Boolean, default: true },

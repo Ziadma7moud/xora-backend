@@ -30,6 +30,15 @@ export const IMAGING_OVERDUE_MINUTES = 30;
 // Staff who signed in this recently count as "on shift" in the department overview.
 export const SHIFT_HOURS = 12;
 
+// The security settings a new system starts with. The admin changes them in Settings; the
+// allowed ranges are in the contract (SecuritySettings).
+export const SECURITY_DEFAULTS = Object.freeze({
+  sessionTimeoutMinutes: 30,
+  lockoutThreshold: 5,
+  lockoutMinutes: 15,
+  passwordExpiryDays: 90,
+});
+
 // The most automatic AI retries an admin can set.
 export const MAX_AI_RETRIES = 5;
 

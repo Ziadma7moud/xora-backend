@@ -8,3 +8,4 @@ userRoutes.post('/', controller.create);
 userRoutes.get('/:id', controller.getOne);
 userRoutes.patch('/:id', controller.update);
 userRoutes.patch('/:id/status', controller.setStatus);
+userRoutes.post('/:id/unlock', controller.unlock);

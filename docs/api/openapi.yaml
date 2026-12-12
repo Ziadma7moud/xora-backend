@@ -21,6 +21,9 @@ info:
     - Dates: ISO 8601 in UTC. Ids: MongoDB ObjectId strings. Field names: camelCase.
     - Lists accept `page` (from 1) and `limit` (default 20, max 100).
     - `x-roles` on each operation lists the roles allowed; any other role gets 403.
+    - Staff sessions end after `security.sessionTimeoutMinutes` without use (401). A client sends
+      `X-Xora-Idle: 1` with a request it makes on its own while nobody is at the screen, so that
+      the request does not keep the session alive.
 servers:
   - url: http://localhost:5000/api
     description: Local back-end
@@ -49,6 +52,12 @@ paths:
     post:
       tags: [Auth]
       summary: Staff login
+      description: |
+        After `security.lockoutThreshold` wrong passwords in a row the account is locked for
+        `security.lockoutMinutes`, or until the admin unlocks it. A locked account gets the same
+        401 as a wrong password. When the password is right but older than
+        `security.passwordExpiryDays`, the 401 has `error.fields.password: expired`; the person
+        sets a new one with forgot-password.
       security: []
       x-roles: [public]
       requestBody:
@@ -351,6 +360,25 @@ paths:
                   - type: object
                     properties:
                       data: { $ref: '#/components/schemas/User' }
+  /users/{id}/unlock:
+    post:
+      tags: [Admin]
+      summary: Unlock a locked account
+      description: Unlocking an account that is not locked changes nothing.
+      x-roles: [admin]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200':
+          description: The account, no longer locked
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/User' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /roles:
     get:
       tags: [Admin]
@@ -472,6 +500,7 @@ paths:
       x-roles: [admin]
       parameters:
         - { name: weeks, in: query, schema: { type: integer, default: 4, minimum: 1, maximum: 12 } }
+        - { name: departmentId, in: query, description: Only visits a staff member of this department worked on, schema: { type: string } }
       responses:
         '200':
           description: Stats
@@ -483,6 +512,22 @@ paths:
                   - type: object
                     properties:
                       data: { $ref: '#/components/schemas/Stats' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+  /stats/pdf:
+    get:
+      tags: [Admin]
+      summary: Reports & Statistics as a PDF
+      x-roles: [admin]
+      parameters:
+        - { name: weeks, in: query, schema: { type: integer, default: 4, minimum: 1, maximum: 12 } }
+        - { name: departmentId, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: PDF
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '400': { $ref: '#/components/responses/ValidationError' }
   /settings:
     get:
       tags: [Admin]
@@ -1444,6 +1489,7 @@ paths:
                           recentActivity:
                             type: array
                             items: { $ref: '#/components/schemas/ActivityLog' }
+                          lockedAccounts: { type: integer, description: Accounts locked right now, example: 1 }
 
   # ------------------------- PATIENT APP (Flutter) -------------------------
   /patient/auth/activate/start:
@@ -2129,6 +2175,15 @@ components:
         staffId: { type: string, readOnly: true, example: STF-0001 }
         shift: { type: string, example: 'Morning · 08:00–16:00' }
         passwordChangedAt: { type: string, format: date-time, readOnly: true }
+        lock:
+          type: object
+          readOnly: true
+          description: Sent only while the account is locked after too many wrong passwords
+          properties:
+            lockedAt: { type: string, format: date-time }
+            until: { type: string, format: date-time }
+            failedAttempts: { type: integer, example: 5 }
+            firstFailedAt: { type: string, format: date-time }
     UserInput:
       type: object
       required: [name, email, role, departmentId]
@@ -2209,6 +2264,20 @@ components:
             critical: { type: number, example: 3 }
             urgent: { type: number, example: 12 }
             normal: { type: number, example: 34 }
+        overdueVisits:
+          type: integer
+          description: Visits of the period whose wait ran past dueAt before a doctor took them
+          example: 40
+        averageAnalysisSeconds:
+          type: integer
+          nullable: true
+          description: Average time of the completed AI analyses of the period; null when there is none
+          example: 138
+        analysisCompletedPercent:
+          type: integer
+          nullable: true
+          description: Completed analyses out of the completed and failed ones; null when there is none
+          example: 98
     Settings:
       type: object
       properties:
@@ -2240,6 +2309,10 @@ components:
       type: object
       properties:
         adminTwoStep: { type: boolean, example: true }
+        sessionTimeoutMinutes: { type: integer, minimum: 5, maximum: 720, example: 30, description: A staff session ends after this long without use }
+        lockoutThreshold: { type: integer, minimum: 3, maximum: 10, example: 5, description: Wrong passwords in a row that lock an account }
+        lockoutMinutes: { type: integer, minimum: 1, maximum: 1440, example: 15, description: How long a lock lasts }
+        passwordExpiryDays: { type: integer, minimum: 0, maximum: 365, example: 90, description: 0 means passwords never expire }
     NotificationSettings:
       type: object
       properties:

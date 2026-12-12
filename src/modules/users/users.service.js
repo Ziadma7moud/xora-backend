@@ -4,6 +4,7 @@ import { env } from '../../config/env.js';
 import { AuthToken, Department, User, Visit } from '../../models/index.js';
 import { logActivity } from '../../services/activityLog.js';
 import { issueLinkToken } from '../../services/authTokens.js';
+import { unlockAccount } from '../../services/lockout.js';
 import { sendEmail } from '../../services/mailer.js';
 import { toUser } from '../../services/serializers.js';
 import { ApiError } from '../../utils/ApiError.js';
@@ -129,19 +130,30 @@ export function update(id, { name, phone, role, departmentId, shift }, admin) {
     }
     if (name !== undefined) user.name = cleanName(name);
     if (phone !== undefined) user.phone = phone;
-    if (shift !== undefined) user.shift = shift.trim();
+    const oldShift = user.shift ?? '';
+    const shiftChanges = shift !== undefined && shift.trim() !== oldShift;
+    if (shiftChanges) user.shift = shift.trim();
     if (departmentId !== undefined) user.department = (await findDepartment(departmentId))._id;
     if (!user.isModified()) return toUser(user);
 
+    const profileChanges = ['name', 'phone', 'department'].some((field) => user.isModified(field));
     await user.save();
     if (roleChanges && oldRole === 'doctor') await releaseCases(user._id);
-    await logActivity(
-      admin,
-      'users',
-      roleChanges ? `Changed the role of ${user.name} from ${oldRole} to ${role}` : `Edited staff member ${user.name}`,
-    );
+    if (roleChanges) await logActivity(admin, 'users', `Changed the role of ${user.name} from ${oldRole} to ${role}`);
+    else if (profileChanges) await logActivity(admin, 'users', `Edited staff member ${user.name}`);
+    // A shift change always has its own line.
+    if (shiftChanges) {
+      const from = oldShift || 'none';
+      await logActivity(admin, 'users', `Changed the shift of ${user.name} from ${from} to ${user.shift || 'none'}`);
+    }
     return toUser(user);
   });
+}
+
+export async function unlock(id, admin) {
+  await findUser(id); // 404 first
+  await unlockAccount(id, admin);
+  return getDetails(id);
 }
 
 export function setStatus(id, status, admin) {

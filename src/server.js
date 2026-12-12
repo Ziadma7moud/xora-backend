@@ -5,6 +5,7 @@ import { OVERDUE_CHECK_MS } from './constants/rules.js';
 import { flagOverdueImaging } from './modules/imaging/alerts.service.js';
 import { resumeAnalyses } from './modules/imaging/analysis.service.js';
 import { flagOverdueVisits } from './modules/queue/queue.service.js';
+import { releaseExpiredLocks } from './services/lockout.js';
 
 try {
   await connectDb();
@@ -18,7 +19,7 @@ try {
 await resumeAnalyses();
 
 const checkOverdue = () =>
-  Promise.all([flagOverdueVisits(), flagOverdueImaging()]).catch((err) => console.error('Overdue check failed', err));
+  Promise.all([flagOverdueVisits(), flagOverdueImaging(), releaseExpiredLocks()]).catch((err) => console.error('Overdue check failed', err));
 checkOverdue();
 setInterval(checkOverdue, OVERDUE_CHECK_MS).unref();
 

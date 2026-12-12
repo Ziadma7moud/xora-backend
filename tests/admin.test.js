@@ -395,7 +395,13 @@ describe('GET /settings', () => {
     assert.equal(settings.fairnessQuota, 3);
     assert.deepEqual(settings.priorityThresholds, { critical: 70, urgent: 40 });
     assert.deepEqual(settings.ai, { autoStart: true, retries: 1, escalateToAdmins: true });
-    assert.deepEqual(settings.security, { adminTwoStep: false });
+    assert.deepEqual(settings.security, {
+      adminTwoStep: false,
+      sessionTimeoutMinutes: 30,
+      lockoutThreshold: 5,
+      lockoutMinutes: 15,
+      passwordExpiryDays: 90,
+    });
   });
 
   test('rejects an unknown parameter', async () => assertInvalid(await get('/settings?x=1')));

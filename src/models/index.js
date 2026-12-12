@@ -13,6 +13,7 @@ export { Prescription } from './Prescription.js';
 export { Report } from './Report.js';
 export { RevokedToken } from './RevokedToken.js';
 export { Role } from './Role.js';
+export { Session } from './Session.js';
 export { Settings } from './Settings.js';
 export { SupportMessage } from './SupportMessage.js';
 export { User } from './User.js';

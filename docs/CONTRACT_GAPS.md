@@ -138,8 +138,9 @@ imaging request id.
 
 - No endpoint sends an invite again. `PATCH /users/{id}/status` with `active` does it for an account
   that never set a password, and answers with status `invited`.
-- The Figma "Unlock" action has no endpoint and `UserStatus` has no "locked". Accounts are never
-  locked, so no `account_locked` notification is sent.
+- A lock is not a `UserStatus`: it is `User.lock`, so the status filter cannot list locked accounts.
+- The `Password` schema only asks for 8 characters. The reset and change screens ask for mixed case,
+  a number and a symbol, which the back-end does not check.
 - `PATCH /users/{id}/status` and `PATCH /users/{id}` also answer 404 and 409, which are not listed
   (own account, own role, the only active admin).
 
@@ -156,9 +157,8 @@ imaging request id.
 - Weeks start on Monday (UTC). Visits with no priority and cancelled visits are not counted.
 - `averageWaitMinutes` runs from the AI result to a doctor taking the case. A priority with no such
   case is left out.
-- The "Export" buttons have no endpoint.
-- `notifications.lockedAccountEmail`, `dailySummary` and `dailySummaryAt` are saved, but no such
-  email is sent yet.
+- Only the statistics have an export endpoint (`GET /stats/pdf`).
+- `notifications.dailySummary` and `dailySummaryAt` are saved, but no such email is sent yet.
 - The contract gives `ai.retries` no limit. The back-end accepts 0 to 5.
 
 ## 18. Patient app

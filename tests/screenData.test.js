@@ -2,7 +2,7 @@
 // time and the staff profile.
 import {
   PASSWORD, assertError, assertForbidden, assertInvalid, assertOk, call, download, makeEveryRole,
-  makePatient, makeStaff, makeVisit, resetDb, startApi, stopApi,
+  makePatient, makeStaff, makeVisit, minutesAgo, resetDb, startApi, stopApi,
 } from './helpers.js';
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -176,7 +176,7 @@ describe('staff ID, shift and password change time', () => {
   });
 
   test('changing the password records when', async () => {
-    const { user, token } = await makeStaff('doctor', { passwordChangedAt: new Date('2026-01-01') });
+    const { user, token } = await makeStaff('doctor', { passwordChangedAt: minutesAgo(60) });
     const started = Date.now();
     assertOk(await call('PATCH', '/me/password', { token, body: { currentPassword: PASSWORD, newPassword } }));
     const session = assertOk(await call('POST', '/auth/login', { body: { email: user.email, password: newPassword } }));
@@ -184,7 +184,7 @@ describe('staff ID, shift and password change time', () => {
   });
 
   test('so does resetting it', async () => {
-    const { user } = await makeStaff('doctor', { passwordChangedAt: new Date('2026-01-01') });
+    const { user } = await makeStaff('doctor', { passwordChangedAt: minutesAgo(60) });
     const resetToken = await issueLinkToken('staff_reset', user._id);
     const started = Date.now();
     assertOk(await call('POST', '/auth/reset-password', { body: { resetToken, newPassword } }));

@@ -37,13 +37,14 @@ export const resetDb = () =>
   Promise.all(Object.values(mongoose.models).map((model) => model.deleteMany({})));
 
 // A FormData body is sent as multipart, anything else as JSON.
-export async function call(method, path, { token, body } = {}) {
+export async function call(method, path, { token, body, headers } = {}) {
   const json = body && !(body instanceof FormData);
   const res = await fetch(baseUrl + path, {
     method,
     headers: {
       ...(token && { authorization: `Bearer ${token}` }),
       ...(json && { 'content-type': 'application/json' }),
+      ...headers,
     },
     body: json ? JSON.stringify(body) : body,
   });

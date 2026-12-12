@@ -26,6 +26,15 @@ export async function toUser(user) {
     staffId: user.staffId,
     shift: user.shift || undefined,
     passwordChangedAt: user.passwordChangedAt,
+    lock:
+      user.lockedUntil > new Date()
+        ? {
+            lockedAt: user.lockedAt,
+            until: user.lockedUntil,
+            failedAttempts: user.failedLogins,
+            firstFailedAt: user.firstFailedAt,
+          }
+        : undefined,
   };
 }
 

@@ -18,6 +18,11 @@ const userSchema = baseSchema({
   passwordChangedAt: Date, // shown on My Profile, so only a new password sets it
   sessionsEndedAt: Date, // set when the account is deactivated
   lastActiveAt: Date,
+  // Wrong passwords since the last good login, and the lock they caused (services/lockout.js).
+  failedLogins: { type: Number, default: 0 },
+  firstFailedAt: Date,
+  lockedAt: Date,
+  lockedUntil: { type: Date, index: true },
 });
 
 userSchema.pre('save', async function giveStaffId() {

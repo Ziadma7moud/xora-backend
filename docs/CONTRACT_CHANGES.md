@@ -1,5 +1,47 @@
 # Contract changes
 
+## Admin gaps: invites, lockout, security settings and reports
+
+For the web developer and the Flutter developer. Everything in `openapi.yaml` is **additive**: no
+path or field was changed or removed. Some **behaviour** changed, for staff accounts only. Patient
+sign-in is not affected, so the Flutter app needs no change.
+
+### Behaviour changes (staff)
+
+- **Lockout.** After `security.lockoutThreshold` wrong passwords (default 5) the account is locked
+  for `security.lockoutMinutes` (default 15), or until an admin unlocks it. A locked login answers
+  the same 401 "Invalid email or password" as a wrong one. Sessions that are already open continue.
+  Every lock and unlock is written to the activity log, admins get an `account_locked`
+  notification, and an email goes out when `notifications.lockedAccountEmail` is on.
+- **Session timeout.** A session with no request from the user for
+  `security.sessionTimeoutMinutes` (default 30) answers 401. Requests sent with `X-Xora-Idle: 1`
+  (the dashboard's background refreshes) do not keep it alive.
+- **Password expiry.** A password older than `security.passwordExpiryDays` (default 90, 0 = never)
+  is refused: login answers 401 with `error.fields.password: "expired"`, and open sessions end.
+  The user sets a new one with "Forget password?".
+- **Same password.** Reset and change password refuse the current password (400,
+  `fields.newPassword`).
+
+### New endpoints and parameters
+
+| Endpoint | Who | What it does |
+| --- | --- | --- |
+| `POST /users/{id}/unlock` | admin | Ends a lock. Answers with the `User`. Safe to repeat. |
+| `GET /stats/pdf` | admin | The statistics as a PDF (Arabic and English). Takes `weeks` and `departmentId`. |
+| `GET /stats?departmentId=` | admin | Only visits that a staff member of the department worked on. |
+
+### New fields
+
+| Schema | Field | Notes |
+| --- | --- | --- |
+| `User` | `lock` | `{ lockedAt, until, failedAttempts, firstFailedAt }`, only while locked |
+| `Stats` | `overdueVisits` | Taken by a doctor after `dueAt`, or still waiting past it |
+| `Stats` | `averageAnalysisSeconds`, `analysisCompletedPercent` | `null` with no analysis |
+| `GET /dashboard/admin` | `lockedAccounts` | Accounts locked now |
+| `Settings.security` | `sessionTimeoutMinutes` (5–720), `lockoutThreshold` (3–10), `lockoutMinutes` (1–1440), `passwordExpiryDays` (0–365) | Editable with `PATCH /settings` |
+
+A shift change now has its own activity log line, also when it is saved with a role change.
+
 ## Working without the AI, radiology actions and the medical history
 
 For the web developer and the Flutter developer. Everything in `openapi.yaml` is **additive**: new

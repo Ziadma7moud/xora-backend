@@ -79,6 +79,8 @@ Matches the front-end mock (`xora-dashboard/src/mocks/server/queueRules.ts`).
 
 - `staffId` (`STF-0001`) is set by the User model on the first save. Staff made before it get one when the database connects.
 - `passwordChangedAt` changes only when a password is set. To end a person's sessions without that, set `sessionsEndedAt` (deactivation does).
+- Security numbers come from Settings (`loadSettings`), with defaults in `constants/rules.js`. Lockout is in `services/lockout.js`, the idle timeout in `services/sessions.js`, expiry in `services/passwordExpiry.js`. All of them apply to staff only.
+- A locked account must answer exactly like a wrong password.
 
 ## Team decisions
 
@@ -144,4 +146,5 @@ Each operation's `x-roles` in the contract decides who may call it. `src/middlew
 - The patient app module takes the patient from the token, never from the request, and filters every query by it.
 - Step 7, real screen data: registration form PDF, Cairo day, average analysis time, side and technician note, mismatch and escalate endpoints, staff ID, shift and password date. Done.
 - Step 8, working without the AI: `aiUnavailable`, doctor retry, notify radiology, new image, medical history. Done.
+- Step 9, admin gaps: lockout and unlock, session timeout, password expiry, department filter, overdue and analysis figures, statistics PDF, shift log line. Done.
 - A change of visit status tells the patient: call `notifyPatient` (`src/services/patientNotifications.js`) after the save.
